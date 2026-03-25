@@ -60,7 +60,7 @@ source .venv/bin/activate
 Launch with a fixed iteration count (not wall-clock time) so comparisons are token-count-normalized:
 
 ```bash
-RUN_ID=<experiment_name> MAX_WALLCLOCK_SECONDS=1800 ITERATIONS=2000 TRAIN_BATCH_TOKENS=65536 VAL_LOSS_EVERY=0 VAL_BATCH_SIZE=65536 python3 train_gpt.py > run.log 2>&1
+RUN_ID=<experiment_name> MAX_WALLCLOCK_SECONDS=1800 ITERATIONS=2000 TRAIN_BATCH_TOKENS=65536 VAL_LOSS_EVERY=0 VAL_BATCH_SIZE=65536 python3 train_gpt.py
 ```
 
 `MAX_WALLCLOCK_SECONDS=1800` should be enough time to run 2000 iterations which is enough to differentiate ideas without taking too long locally. To ensure fair comparison across experiments, DO NOT change TRAIN_BATCH_TOKENS and VAL_BATCH_SIZE. Use the above args as is, feel free to change values for other arguments.
@@ -70,7 +70,7 @@ Extract results:
 At the end of each run, extract the two numbers that matter:
 
 ```bash
-grep "final_int8_zlib_roundtrip_exact\|Total submission size int8\|step:2000/2000 val_loss" run.log
+less logs/{RUN_ID}.txt | grep "final_int8_zlib_roundtrip_exact\|Total submission size int8\|step:2000/2000 val_loss" | grep -v log0
 ```
 
 Example output:
@@ -131,9 +131,9 @@ LOOP FOREVER:
 2. Review `results.tsv` to understand what has been tried and what the current best is.
 3. Propose and implement one experimental change in `train_gpt.py`.
 4. `git commit` the change.
-5. Run: `RUN_ID=<experiment_name> MAX_WALLCLOCK_SECONDS=1800 ITERATIONS=2000 TRAIN_BATCH_TOKENS=65536 VAL_LOSS_EVERY=0 VAL_BATCH_SIZE=65536 python3 train_gpt.py > run.log 2>&1`
-6. Extract results: `grep "final_int8_zlib_roundtrip_exact\|Total submission size int8\|step:2000/2000 val_loss" run.log`
-7. If empty output, the run crashed. Read `tail -n 50 run.log` for the traceback. Fix if trivial; otherwise log as crash, `git reset --hard HEAD~1`, and move on.
+5. Run: `RUN_ID=<experiment_name> MAX_WALLCLOCK_SECONDS=1800 ITERATIONS=2000 TRAIN_BATCH_TOKENS=65536 VAL_LOSS_EVERY=0 VAL_BATCH_SIZE=65536 python3 train_gpt.py`
+6. Extract results: `less logs/{RUN_ID}.txt | grep "final_int8_zlib_roundtrip_exact\|Total submission size int8\|step:2000/2000 val_loss" | grep -v log0`
+7. If empty output, the run crashed. Read `tail -n 50 logs/{RUN_ID}.txt` for the traceback. Fix if trivial; otherwise log as crash, `git reset --hard HEAD~1`, and move on.
 8. Log the result to `results.tsv`.
 9. If val_bpb improved → keep the commit, advance.
 10. If val_bpb is equal or worse → `git reset --hard HEAD~1`, discard.

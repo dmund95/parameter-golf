@@ -76,7 +76,7 @@ class ModelConfig:
     model_dim: int = int(os.environ.get("MODEL_DIM", 512))
     num_heads: int = int(os.environ.get("NUM_HEADS", 8))
     num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4))
-    mlp_mult: float = float(os.environ.get("MLP_MULT", 2.4))
+    mlp_mult: float = float(os.environ.get("MLP_MULT", 2.5))
     activation_mode: str = _env_str("ACTIVATION_MODE", "leaky_relu2").lower()
     tie_embeddings: bool = _env_bool("TIE_EMBEDDINGS", True)
     tied_embed_init_std: float = float(os.environ.get("TIED_EMBED_INIT_STD", 0.005))
@@ -282,9 +282,9 @@ class ExportConfig:
     fail_fast_projected_size: bool = _env_bool("FAIL_FAST_PROJECTED_SIZE", True)
     submission_cap_bytes: int = int(os.environ.get("SUBMISSION_CAP_BYTES", 16000000))
     projected_size_margin_bytes: int = int(os.environ.get("PROJECTED_SIZE_MARGIN_BYTES", 262144))
-    selective_pruning_enabled: bool = _env_bool("SELECTIVE_PRUNING_ENABLED", False)
+    selective_pruning_enabled: bool = _env_bool("SELECTIVE_PRUNING_ENABLED", True)
     selective_pruning_chunk_rows: int = int(os.environ.get("SELECTIVE_PRUNING_CHUNK_ROWS", 128))
-    selective_pruning_max_fraction: float = float(os.environ.get("SELECTIVE_PRUNING_MAX_FRACTION", 0.5))
+    selective_pruning_max_fraction: float = float(os.environ.get("SELECTIVE_PRUNING_MAX_FRACTION", 0.01))
     selective_pruning_storage: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             part.strip()

@@ -145,7 +145,7 @@ class TrainConfig:
     swa_start_scale: float = float(os.environ.get("SWA_START_SCALE", 0.2))
     qat_mode: str = _env_str(
         "QAT_MODE",
-        "ste" if _env_bool("QAT_ENABLED", False) else "off",
+        "soft_round" if "QAT_ENABLED" not in os.environ else ("ste" if _env_bool("QAT_ENABLED", False) else "off"),
     ).lower()
     qat_start_threshold: float = float(os.environ.get("QAT_START_THRESHOLD", os.environ.get("LATE_QAT_THRESHOLD", "0.15")))
     qat_enabled: bool = field(init=False)

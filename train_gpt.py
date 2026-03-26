@@ -72,7 +72,7 @@ class DataConfig:
 
 @dataclass
 class ModelConfig:
-    num_layers: int = int(os.environ.get("NUM_LAYERS", 11))
+    num_layers: int = int(os.environ.get("NUM_LAYERS", 12))
     model_dim: int = int(os.environ.get("MODEL_DIM", 512))
     num_heads: int = int(os.environ.get("NUM_HEADS", 8))
     num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4))

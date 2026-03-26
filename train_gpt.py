@@ -72,11 +72,11 @@ class DataConfig:
 
 @dataclass
 class ModelConfig:
-    num_layers: int = int(os.environ.get("NUM_LAYERS", 13))
+    num_layers: int = int(os.environ.get("NUM_LAYERS", 14))
     model_dim: int = int(os.environ.get("MODEL_DIM", 512))
     num_heads: int = int(os.environ.get("NUM_HEADS", 8))
     num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4))
-    mlp_mult: float = float(os.environ.get("MLP_MULT", 3.0))
+    mlp_mult: float = float(os.environ.get("MLP_MULT", 2.5))
     activation_mode: str = _env_str("ACTIVATION_MODE", "relu2").lower()
     tie_embeddings: bool = _env_bool("TIE_EMBEDDINGS", True)
     tied_embed_init_std: float = float(os.environ.get("TIED_EMBED_INIT_STD", 0.005))

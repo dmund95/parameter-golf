@@ -96,7 +96,7 @@ class ModelConfig:
     local_kernel_size: int = int(os.environ.get("LOCAL_KERNEL_SIZE", 5))
     use_unet_skips: bool = field(default_factory=lambda: _env_bool("USE_UNET_SKIPS", True))
     use_flash_attn: bool = _env_bool("USE_FLASH_ATTN", True)
-    glu_values: bool = _env_bool("GLU_VALUES", False)
+    glu_values: bool = _env_bool("GLU_VALUES", True)
     leaky_relu_slope: float = float(os.environ.get("LEAKY_RELU_SLOPE", 0.5))
 
     def __post_init__(self) -> None:

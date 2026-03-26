@@ -136,11 +136,11 @@ class TrainConfig:
     muon_wd: float = float(os.environ.get("MUON_WD", 0.04))
     adam_wd: float = float(os.environ.get("ADAM_WD", 0.04))
     grad_clip_norm: float = float(os.environ.get("GRAD_CLIP_NORM", 0.3))
-    ema_enabled: bool = _env_bool("EMA_ENABLED", True)
+    ema_enabled: bool = _env_bool("EMA_ENABLED", False)
     ema_decay: float = float(os.environ.get("EMA_DECAY", 0.997))
     ema_warmup_steps: int = int(os.environ.get("EMA_WARMUP_STEPS", 50))
     ema_warmup_style: str = _env_str("EMA_WARMUP_STYLE", "none").lower()
-    swa_enabled: bool = _env_bool("SWA_ENABLED", True)
+    swa_enabled: bool = _env_bool("SWA_ENABLED", False)
     swa_every: int = int(os.environ.get("SWA_EVERY", 50))
     swa_start_scale: float = float(os.environ.get("SWA_START_SCALE", 0.2))
     qat_mode: str = _env_str(

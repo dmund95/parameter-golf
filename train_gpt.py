@@ -131,7 +131,7 @@ class TrainConfig:
     muon_momentum_warmup_start: float = float(os.environ.get("MUON_MOMENTUM_WARMUP_START", 0.92))
     muon_momentum_warmup_steps: int = int(os.environ.get("MUON_MOMENTUM_WARMUP_STEPS", 1500))
     muon_backend_steps: int = int(os.environ.get("MUON_BACKEND_STEPS", 5))
-    muon_banking_enabled: bool = _env_bool("MUON_BANKING_ENABLED", False)
+    muon_banking_enabled: bool = _env_bool("MUON_BANKING_ENABLED", True)
     muon_bank_min_tensors: int = int(os.environ.get("MUON_BANK_MIN_TENSORS", 2))
     muon_wd: float = float(os.environ.get("MUON_WD", 0.04))
     adam_wd: float = float(os.environ.get("ADAM_WD", 0.04))

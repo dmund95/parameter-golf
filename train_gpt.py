@@ -84,7 +84,7 @@ class ModelConfig:
     rope_dims: int = int(os.environ.get("ROPE_DIMS", 16))
     qk_gain_init: float = float(os.environ.get("QK_GAIN_INIT", 1.5))
     logit_softcap: float = float(os.environ.get("LOGIT_SOFTCAP", 30.0))
-    xsa_last_n: int = int(os.environ.get("XSA_LAST_N", 4))
+    xsa_last_n: int = int(os.environ.get("XSA_LAST_N", 6))
     ln_scale: bool = _env_bool("LN_SCALE", True)
     bigram_vocab_size: int = int(os.environ.get("BIGRAM_VOCAB_SIZE", 2048))
     bigram_dim: int = int(os.environ.get("BIGRAM_DIM", 128))

@@ -76,7 +76,7 @@ class ModelConfig:
     model_dim: int = int(os.environ.get("MODEL_DIM", 512))
     num_heads: int = int(os.environ.get("NUM_HEADS", 8))
     num_kv_heads: int = int(os.environ.get("NUM_KV_HEADS", 4))
-    mlp_mult: float = float(os.environ.get("MLP_MULT", 2.5))
+    mlp_mult: float = float(os.environ.get("MLP_MULT", 2.4))
     activation_mode: str = _env_str("ACTIVATION_MODE", "leaky_relu2").lower()
     tie_embeddings: bool = _env_bool("TIE_EMBEDDINGS", True)
     tied_embed_init_std: float = float(os.environ.get("TIED_EMBED_INIT_STD", 0.005))
@@ -97,7 +97,7 @@ class ModelConfig:
     use_unet_skips: bool = field(default_factory=lambda: _env_bool("USE_UNET_SKIPS", True))
     use_flash_attn: bool = _env_bool("USE_FLASH_ATTN", True)
     glu_values: bool = _env_bool("GLU_VALUES", True)
-    leaky_relu_slope: float = float(os.environ.get("LEAKY_RELU_SLOPE", 0.5))
+    leaky_relu_slope: float = float(os.environ.get("LEAKY_RELU_SLOPE", 0.9))
 
     def __post_init__(self) -> None:
         if self.lower_replace_layers > 0 and "USE_UNET_SKIPS" not in os.environ:

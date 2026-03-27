@@ -147,7 +147,7 @@ class TrainConfig:
         "QAT_MODE",
         "soft_round" if "QAT_ENABLED" not in os.environ else ("ste" if _env_bool("QAT_ENABLED", False) else "off"),
     ).lower()
-    qat_start_threshold: float = float(os.environ.get("QAT_START_THRESHOLD", os.environ.get("LATE_QAT_THRESHOLD", "0.15")))
+    qat_start_threshold: float = float(os.environ.get("QAT_START_THRESHOLD", os.environ.get("LATE_QAT_THRESHOLD", "0.20")))
     qat_enabled: bool = field(init=False)
     late_qat_threshold: float = field(init=False)
     enable_compile: bool = _env_bool("ENABLE_COMPILE", True)

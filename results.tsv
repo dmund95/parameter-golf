@@ -1,0 +1,53 @@
+commit	original_val_bpb	quantized_val_bpb	Submission_bytes	status	description
+ed99172	1.474400	1.475761	15563447	keep	baseline (9L 512dim mlp_mult=2, std eval)
+048fd33	1.512500	1.476723	15944126	discard	SOTA bundle: 10L+MuonWD+spectral+FP16emb+sliding_window (WD too aggressive at 2k steps)
+0de3933	1.456000	1.434227	15858671	keep	seq2048+spectral_init+phase_resid_mix+FP16emb+sliding_window_eval (quantized=sliding window)
+7d3a8e1	1.454200	1.431766	15504474	keep	10L+dim480 (more depth, smaller dim, still <16MB)
+65b7ddc	1.455900	1.433347	14900616	discard	11L+dim448 (deeper but lower total params, regression)
+reverted	1.461500	1.439138	15425407	discard	10L+dim480+tied_embed_lr=0.10 (emblr hurts spectral init at 2k steps)
+sliding_train_w512	0.000000	0.000000	0	crash	Sliding window training (window=512): flash SDPA rejects custom masks
+6427714	1.460000	1.437872	15557116	discard	KV heads=2 (MQA): fewer params hurts quality
+079b7d7	1.453500	1.431690	15686329	discard	SwiGLU iso-param (hidden=640): essentially same as relu^2, slightly bigger
+489c636	1.454700	1.433729	12205693	discard	int6+Late-K on 480: int6 penalty outweighs savings at same dim
+662a359	1.446200	1.425488	13754160	keep	10L+512 int6+Late-K: larger model via int6 savings, new best
+8892e75	1.443800	1.422672	15419002	keep	10L+544 int6+Late-K: even larger, new best (15.4MB)
+ffeea7c	1.441300	1.420728	15040064	keep	11L+512 int6+Late-K: depth beats width, new best (15.0MB)
+2462425	1.459300	0.000000	16678887	discard	12L+512 16Q/4KV: head_dim=32 hurts quality + over 16MB budget
+d229c11	1.385700	1.365972	14470887	keep	warmdown fix (step-based): LR now decays to 0 at step 2000, massive quality+compression gain
+22f277a	1.383600	1.363256	15659769	keep	12L+512 with warmdown fix: more depth, new best
+33d5395	1.384000	0.000000	15651067	discard	AdamW WD=0.01 for tok/scalar: no improvement over plain Adam at 2k steps
+d8cdb43	1.374400	1.381678	13166144	keep	new arch baseline: 11L mlp_mult=3 EMA/SWA GPTQ zstd — 13.17MB, better quality
+709f1ca	1.371400	1.378763	14582613	keep	12L mlp_mult=3 new arch: better quality+compression, 14.58MB
+8d4c015	1.368100	1.375428	15610899	keep	13L mlp_mult=3: more depth, new best (15.61MB)
+8d4c015	1.370200	1.375194	15620085	discard	QAT STE on 13L: tiny quant improvement, hurts original quality
+a2c2bb1	1.368000	1.372646	15883158	keep	13L no-EMA/SWA: final checkpoint beats EMA at 2k steps, 15.88MB
+a2c2bb1	1.371300	1.375636	15874054	discard	rope_dims=64: over-constrains representations, hurts quality
+ffd895d	1.367100	1.371383	15993069	keep	13L xsa=6: XSA on more layers, new best, 15.99MB (7KB margin)
+ffd895d	1.363900	1.368172	16152287	discard	13L + GLU values: +0.003 quality but 16.15MB over budget
+ffd895d	1.366400	1.368338	16067749	discard	GPTQ int6: worse compression than rowclip_int6, 16.07MB over budget
+ffd895d	1.368300	0.000000	15922529	discard	xsa=8: worse quality vs xsa=6 (timed out before roundtrip)
+d991d9e	1.366900	1.371177	15682366	keep	14L mlp_mult=2.5: same quality as 13L, 310KB smaller (15.68MB)
+49eb379	1.362700	1.366979	15918762	keep	14L+mlp_mult=2.5+GLU values: new best, 15.92MB (0.004 improvement)
+49eb379	1.363900	0.000000	16237695	discard	15L+mlp_mult=2.2+GLU: over budget (16.24MB), worse quality
+49eb379	1.360500	1.365703	15393286	keep	WARMDOWN_ITERS=1400: better quality+compression (15.39MB), new best
+49eb379	1.361100	1.367205	15396586	discard	WARMDOWN_ITERS=1600: 1400 is the sweet spot
+49eb379	1.361400	0.000000	0	discard	bigram_vocab=4096: slightly worse quality than 2048
+49eb379	1.362400	0.000000	0	discard	xsa=7: worse than xsa=6 (variable GPU timing)
+6324ffe	1.358300	1.363737	15956780	keep	leaky_relu2 activation (slope=0.5): new best, 15.96MB
+6324ffe	1.354500	1.361147	16058846	discard	leaky_relu_slope=0.9: better quality but 16.06MB over budget
+6e4ddb0	1.357300	1.363816	15021418	keep	slope=0.9+mlp_mult=2.4: same quality, 940KB smaller (15.02MB)
+6e4ddb0	1.354500	0.000000	17004723	discard	15L slope=0.9 mlp=2.4: way over budget (17.0MB)
+ae7a24c	1.357100	1.363210	15352757	keep	Muon banking enabled: quantized 1.36382→1.36321, 15.35MB
+ae7a24c	1.357700	1.363731	15589978	discard	15L mlp=2.2+leaky09+banking: worse than 14L (more depth hurts with small MLP)
+ae7a24c	1.355500	1.361723	16002131	discard	14L mlp=2.5 leaky09 banking: 2131 bytes over 16MB budget
+ae7a24c	1.359800	1.366031	15802162	discard	14L mlp=2.48 leaky09: noisy run (727ms/step), worse quality
+75df1ff	1.354900	1.361122	15477411	keep	mlp=2.5+selective_pruning_1%: new best quantized 1.36112, 15.48MB
+75df1ff	1.357300	1.363302	15403083	discard	3% pruning: worse than 1% (sweet spot is 1%)
+292de79	1.357700	1.359207	15825228	keep	QAT soft_round: quantized 1.36112→1.35921, new best, 15.83MB
+292de79	1.359400	1.360877	15375880	discard	QAT+pruning_1%: pruning worsens QAT-aligned weights (1.36088 vs 1.35921)
+deb39e5	1.357500	1.358870	15932984	keep	QAT_threshold=0.20: quantized 1.35921→1.35887, 15.93MB
+deb39e5	1.357700	0.000000	16258401	discard	QAT_threshold=0.30: weights less compressible, 16.26MB over budget
+deb39e5	1.358300	1.359904	15705128	discard	NGRAM_EVAL: inconclusive (eval too slow locally, training had GPU interference)
+deb39e5	1.359900	1.361191	15960495	discard	LZMA compressor: worse than zstd-22 for QAT-aligned weights
+deb39e5	0.000000	0.000000	0	discard	shard_order=perplexity: only 1 training shard, no effect
+deb39e5	1.358800	1.360279	16001523	discard	xsa=5: over budget (16.0MB), worse than xsa=6

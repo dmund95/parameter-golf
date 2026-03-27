@@ -282,7 +282,7 @@ class ExportConfig:
     fail_fast_projected_size: bool = _env_bool("FAIL_FAST_PROJECTED_SIZE", True)
     submission_cap_bytes: int = int(os.environ.get("SUBMISSION_CAP_BYTES", 16000000))
     projected_size_margin_bytes: int = int(os.environ.get("PROJECTED_SIZE_MARGIN_BYTES", 262144))
-    selective_pruning_enabled: bool = _env_bool("SELECTIVE_PRUNING_ENABLED", True)
+    selective_pruning_enabled: bool = _env_bool("SELECTIVE_PRUNING_ENABLED", False)
     selective_pruning_chunk_rows: int = int(os.environ.get("SELECTIVE_PRUNING_CHUNK_ROWS", 128))
     selective_pruning_max_fraction: float = float(os.environ.get("SELECTIVE_PRUNING_MAX_FRACTION", 0.01))
     selective_pruning_storage: tuple[str, ...] = field(

@@ -10,14 +10,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
-VALID_MODEL_PRESETS = ("control_reference", "merged_leader", "frontier_candidate", "frontier_lean")
-VALID_RUN_PROFILES = ("", "smoke_local", "debug_1gpu_200step", "gate_8gpu_120s", "full_8gpu_600s", "full_8gpu_600s_ttt")
 VALID_ACTIVATION_MODES = ("relu2", "leaky_relu2")
-VALID_EMA_WARMUP_STYLES = ("none", "step_aware")
 VALID_QAT_MODES = ("off", "ste", "soft_round")
-VALID_TTT_OPTIMIZERS = ("sgd", "adamw")
-VALID_TTT_LR_SCHEDULES = ("constant", "cosine_chunks")
-VALID_EXPORT_QUANTIZERS = ("rowclip_int6", "full_gptq_int6", "full_gptq_int5")
+VALID_EXPORT_QUANTIZERS = ("rowclip_int6",)
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -53,10 +48,6 @@ def _validate_choice(name: str, value: str, valid: tuple[str, ...]) -> None:
         raise ValueError(f"{name}={value!r} must be one of {', '.join(valid)}")
 
 
-def _env_missing(name: str) -> bool:
-    return name not in os.environ
-
-
 @dataclass
 class DataConfig:
     data_path: str = os.environ.get("DATA_PATH", "./data/datasets/fineweb10B_sp1024")
@@ -86,8 +77,6 @@ class ModelConfig:
     logit_softcap: float = float(os.environ.get("LOGIT_SOFTCAP", 30.0))
     xsa_last_n: int = int(os.environ.get("XSA_LAST_N", 6))
     ln_scale: bool = _env_bool("LN_SCALE", True)
-    bigram_vocab_size: int = int(os.environ.get("BIGRAM_VOCAB_SIZE", 2048))
-    bigram_dim: int = int(os.environ.get("BIGRAM_DIM", 128))
     ve_enabled: bool = _env_bool("VE_ENABLED", True)
     ve_dim: int = int(os.environ.get("VE_DIM", 128))
     ve_layers: tuple[int, ...] = field(default_factory=lambda: _env_tuple_int("VE_LAYERS", (9, 10)))
@@ -136,13 +125,6 @@ class TrainConfig:
     muon_wd: float = float(os.environ.get("MUON_WD", 0.04))
     adam_wd: float = float(os.environ.get("ADAM_WD", 0.04))
     grad_clip_norm: float = float(os.environ.get("GRAD_CLIP_NORM", 0.3))
-    ema_enabled: bool = _env_bool("EMA_ENABLED", False)
-    ema_decay: float = float(os.environ.get("EMA_DECAY", 0.997))
-    ema_warmup_steps: int = int(os.environ.get("EMA_WARMUP_STEPS", 50))
-    ema_warmup_style: str = _env_str("EMA_WARMUP_STYLE", "none").lower()
-    swa_enabled: bool = _env_bool("SWA_ENABLED", False)
-    swa_every: int = int(os.environ.get("SWA_EVERY", 50))
-    swa_start_scale: float = float(os.environ.get("SWA_START_SCALE", 0.2))
     qat_mode: str = _env_str(
         "QAT_MODE",
         "soft_round" if "QAT_ENABLED" not in os.environ else ("ste" if _env_bool("QAT_ENABLED", False) else "off"),
@@ -151,24 +133,12 @@ class TrainConfig:
     qat_enabled: bool = field(init=False)
     late_qat_threshold: float = field(init=False)
     enable_compile: bool = _env_bool("ENABLE_COMPILE", True)
-    skip_diagnostic_eval: bool = _env_bool("SKIP_DIAGNOSTIC_EVAL", False)
     skip_export: bool = _env_bool("SKIP_EXPORT", False)
     skip_roundtrip_eval: bool = _env_bool("SKIP_ROUNDTRIP_EVAL", False)
     skip_sliding_eval: bool = _env_bool("SKIP_SLIDING_EVAL", False)
-    save_post_train_checkpoint: bool = _env_bool("SAVE_POST_TRAIN_CHECKPOINT", False)
-    post_train_checkpoint_name: str = os.environ.get("POST_TRAIN_CHECKPOINT_NAME", "final_model_ema_state.pt")
     out_dir: str = os.environ.get("OUT_DIR", "logs")
-    seed_sweep: tuple[int, ...] = field(default_factory=lambda: _env_tuple_int("SEED_SWEEP", (1337, 42, 2024)))
-    tanh_clip_scale: float = float(os.environ.get("TANH_CLIP_SCALE", 0.0))
-    multi_ema_decays: tuple[float, ...] = field(
-        default_factory=lambda: _env_tuple_float("MULTI_EMA_DECAYS", ())
-    )
-    batch_warmup_steps: int = int(os.environ.get("BATCH_WARMUP_STEPS", 0))
-    batch_warmup_start_fraction: float = float(os.environ.get("BATCH_WARMUP_START_FRACTION", 0.25))
-    shard_order: str = _env_str("SHARD_ORDER", "").lower()
 
     def __post_init__(self) -> None:
-        _validate_choice("EMA_WARMUP_STYLE", self.ema_warmup_style, VALID_EMA_WARMUP_STYLES)
         _validate_choice("QAT_MODE", self.qat_mode, VALID_QAT_MODES)
         if self.muon_bank_min_tensors <= 0:
             raise ValueError("MUON_BANK_MIN_TENSORS must be positive")
@@ -182,61 +152,9 @@ class EvalConfig:
     sliding_stride: int = int(os.environ.get("EVAL_STRIDE", 64))
     eval_batch_seqs: int = int(os.environ.get("EVAL_BATCH_SEQS", 32))
     val_max_seqs: int = int(os.environ.get("VAL_MAX_SEQS", 0))
-    doc_isolated: bool = _env_bool("DOC_ISOLATED_EVAL", False)
-    ttt_enabled: bool = _env_bool("TTT_ENABLED", False)
-    ttt_lora_rank: int = int(os.environ.get("TTT_LORA_RANK", 8))
-    ttt_lora_lr: float = float(os.environ.get("TTT_LORA_LR", 0.01))
-    ttt_chunk_size: int = int(os.environ.get("TTT_CHUNK_SIZE", 256))
-    ttt_batch_size: int = int(os.environ.get("TTT_BATCH_SIZE", 64))
-    ttt_epochs: int = int(os.environ.get("TTT_EPOCHS", 1))
-    ttt_optimizer: str = _env_str("TTT_OPTIMIZER", "sgd").lower()
-    ttt_weight_decay: float = float(os.environ.get("TTT_WEIGHT_DECAY", 0.0))
-    ttt_temperature: float = float(os.environ.get("TTT_TEMPERATURE", 1.0))
-    ttt_lr_schedule: str = _env_str("TTT_LR_SCHEDULE", "constant").lower()
-    ttt_cosine_min_lr_scale: float = float(os.environ.get("TTT_COSINE_MIN_LR_SCALE", 0.1))
-    ttt_grouped_lr: bool = _env_bool("TTT_GROUPED_LR", False)
-    ttt_head_lr_scale: float = float(os.environ.get("TTT_HEAD_LR_SCALE", 1.0))
-    ttt_q_lr_scale: float = float(os.environ.get("TTT_Q_LR_SCALE", 1.0))
-    ttt_v_lr_scale: float = float(os.environ.get("TTT_V_LR_SCALE", 1.0))
-    ttt_sgd_momentum: float = float(os.environ.get("TTT_SGD_MOMENTUM", 0.0))
-    ttt_grad_clip_norm: float = float(os.environ.get("TTT_GRAD_CLIP_NORM", 0.0))
-    ttt_polyak_decay: float = float(os.environ.get("TTT_POLYAK_DECAY", 0.0))
-    ttt_enforce_score_first: bool = _env_bool("TTT_ENFORCE_SCORE_FIRST", True)
-    ttt_allow_hindsight_selection: bool = _env_bool("TTT_ALLOW_HINDSIGHT_SELECTION", False)
-    ngram_eval_enabled: bool = _env_bool("NGRAM_EVAL_ENABLED", False)
-    ngram_eval_max_order: int = int(os.environ.get("NGRAM_EVAL_MAX_ORDER", 9))
-    ngram_eval_min_order: int = int(os.environ.get("NGRAM_EVAL_MIN_ORDER", 2))
-    ngram_eval_adaptive: bool = _env_bool("NGRAM_EVAL_ADAPTIVE", True)
-    ngram_eval_alpha_min: float = float(os.environ.get("NGRAM_EVAL_ALPHA_MIN", 0.05))
-    ngram_eval_alpha_max: float = float(os.environ.get("NGRAM_EVAL_ALPHA_MAX", 0.60))
-    ngram_eval_entropy_center: float = float(os.environ.get("NGRAM_EVAL_ENTROPY_CENTER", 3.0))
-    ngram_eval_entropy_scale: float = float(os.environ.get("NGRAM_EVAL_ENTROPY_SCALE", 2.0))
-    ngram_eval_min_count: int = int(os.environ.get("NGRAM_EVAL_MIN_COUNT", 2))
-    ngram_eval_buckets: int = int(os.environ.get("NGRAM_EVAL_BUCKETS", 4194304))
-    ngram_eval_chunk_tokens: int = int(os.environ.get("NGRAM_EVAL_CHUNK_TOKENS", 1000000))
-    ngram_eval_order_mults: tuple[float, ...] = field(
-        default_factory=lambda: _env_tuple_float("NGRAM_EVAL_ORDER_MULTS", (0.3, 0.3, 0.97, 2.0, 2.0, 2.0, 2.0, 2.0))
-    )
 
     def __post_init__(self) -> None:
-        _validate_choice("TTT_OPTIMIZER", self.ttt_optimizer, VALID_TTT_OPTIMIZERS)
-        _validate_choice("TTT_LR_SCHEDULE", self.ttt_lr_schedule, VALID_TTT_LR_SCHEDULES)
-        if self.ttt_epochs <= 0:
-            raise ValueError("TTT_EPOCHS must be positive")
-        if self.ttt_temperature <= 0:
-            raise ValueError("TTT_TEMPERATURE must be positive")
-        if not 0.0 <= self.ttt_cosine_min_lr_scale <= 1.0:
-            raise ValueError("TTT_COSINE_MIN_LR_SCALE must be in [0, 1]")
-        if self.ttt_head_lr_scale <= 0 or self.ttt_q_lr_scale <= 0 or self.ttt_v_lr_scale <= 0:
-            raise ValueError("TTT_*_LR_SCALE values must be positive")
-        if self.ttt_sgd_momentum < 0 or self.ttt_sgd_momentum >= 1:
-            raise ValueError("TTT_SGD_MOMENTUM must be in [0, 1)")
-        if self.ttt_grad_clip_norm < 0:
-            raise ValueError("TTT_GRAD_CLIP_NORM must be non-negative")
-        if self.ngram_eval_buckets & (self.ngram_eval_buckets - 1) != 0:
-            raise ValueError("NGRAM_EVAL_BUCKETS must be a power of 2")
-        if self.ngram_eval_chunk_tokens <= 0:
-            raise ValueError("NGRAM_EVAL_CHUNK_TOKENS must be positive")
+        pass
 
 
 @dataclass
@@ -248,16 +166,6 @@ class ExportConfig:
     int6_clip_percentiles: tuple[float, ...] = field(
         default_factory=lambda: _env_tuple_float("INT6_CLIP_PERCENTILES", (0.9990, 0.9995, 0.9999, 0.99999, 1.0))
     )
-    gptq_block_size: int = int(os.environ.get("GPTQ_BLOCK_SIZE", 128))
-    gptq_refine_steps: int = int(os.environ.get("GPTQ_REFINE_STEPS", 3))
-    gptq_damp_percent: float = float(os.environ.get("GPTQ_DAMP_PERCENT", 0.01))
-    gptq_scale_percentiles: tuple[float, ...] = field(
-        default_factory=lambda: _env_tuple_float("GPTQ_SCALE_PERCENTILES", (0.9990, 0.9995, 0.9999, 0.99999, 1.0))
-    )
-    gptq_calib_batches: int = int(os.environ.get("GPTQ_CALIB_BATCHES", 256))
-    gptq_calib_batch_tokens: int = int(os.environ.get("GPTQ_CALIB_BATCH_TOKENS", 0))
-    gptq_calib_seq_len: int = int(os.environ.get("GPTQ_CALIB_SEQ_LEN", 0))
-    gptq_int6_last_n: int = int(os.environ.get("GPTQ_INT6_LAST_N", os.environ.get("INT6_LAST_N", "0")))
     fp32_name_patterns: tuple[str, ...] = field(
         default_factory=lambda: tuple(
             pattern
@@ -282,268 +190,28 @@ class ExportConfig:
     fail_fast_projected_size: bool = _env_bool("FAIL_FAST_PROJECTED_SIZE", True)
     submission_cap_bytes: int = int(os.environ.get("SUBMISSION_CAP_BYTES", 16000000))
     projected_size_margin_bytes: int = int(os.environ.get("PROJECTED_SIZE_MARGIN_BYTES", 262144))
-    selective_pruning_enabled: bool = _env_bool("SELECTIVE_PRUNING_ENABLED", False)
-    selective_pruning_chunk_rows: int = int(os.environ.get("SELECTIVE_PRUNING_CHUNK_ROWS", 128))
-    selective_pruning_max_fraction: float = float(os.environ.get("SELECTIVE_PRUNING_MAX_FRACTION", 0.01))
-    selective_pruning_storage: tuple[str, ...] = field(
-        default_factory=lambda: tuple(
-            part.strip()
-            for part in os.environ.get(
-                "SELECTIVE_PRUNING_STORAGE",
-                "gptq_int5_per_row,gptq_int6_per_row,int6_per_row",
-            ).split(",")
-            if part.strip()
-        )
-    )
     export_name: str = os.environ.get("EXPORT_NAME", "final_model.research_export.pt")
 
     def __post_init__(self) -> None:
         _validate_choice("EXPORT_QUANTIZER", self.export_quantizer, VALID_EXPORT_QUANTIZERS)
-        if self.gptq_block_size <= 0:
-            raise ValueError("GPTQ_BLOCK_SIZE must be positive")
-        if self.gptq_refine_steps <= 0:
-            raise ValueError("GPTQ_REFINE_STEPS must be positive")
-        if self.gptq_damp_percent < 0:
-            raise ValueError("GPTQ_DAMP_PERCENT must be non-negative")
-        if self.gptq_calib_batches <= 0:
-            raise ValueError("GPTQ_CALIB_BATCHES must be positive")
-        if self.gptq_calib_batch_tokens < 0:
-            raise ValueError("GPTQ_CALIB_BATCH_TOKENS must be non-negative")
-        if self.gptq_calib_seq_len < 0:
-            raise ValueError("GPTQ_CALIB_SEQ_LEN must be non-negative")
-        if self.gptq_int6_last_n < 0:
-            raise ValueError("GPTQ_INT6_LAST_N must be non-negative")
-        if not self.gptq_scale_percentiles:
-            raise ValueError("GPTQ_SCALE_PERCENTILES must not be empty")
-        for percentile in self.gptq_scale_percentiles:
-            if not 0.0 < percentile <= 1.0:
-                raise ValueError("GPTQ_SCALE_PERCENTILES values must be in (0, 1]")
-        if self.selective_pruning_chunk_rows <= 0:
-            raise ValueError("SELECTIVE_PRUNING_CHUNK_ROWS must be positive")
-        if not 0.0 <= self.selective_pruning_max_fraction <= 1.0:
-            raise ValueError("SELECTIVE_PRUNING_MAX_FRACTION must be in [0, 1]")
 
     def normalized_compressor(self) -> str:
         compressor = self.compressor.strip().lower()
         if compressor == "zstd":
             return "zstd"
-        if compressor == "lzma":
-            return "lzma"
         return "zlib"
 
 
-def _apply_model_preset(config: "ExperimentConfig") -> None:
-    _validate_choice("MODEL_PRESET", config.model_preset, VALID_MODEL_PRESETS)
-    if config.model_preset == "control_reference":
-        if _env_missing("TTT_ENABLED"):
-            config.eval.ttt_enabled = False
-        if _env_missing("TTT_OPTIMIZER"):
-            config.eval.ttt_optimizer = "sgd"
-        if _env_missing("EXPORT_QUANTIZER"):
-            config.export.export_quantizer = "rowclip_int6"
-        return
-
-    if config.model_preset == "merged_leader":
-        if _env_missing("ACTIVATION_MODE"):
-            config.model.activation_mode = "leaky_relu2"
-        if _env_missing("EMA_WARMUP_STYLE"):
-            config.train.ema_warmup_style = "step_aware"
-        if _env_missing("TTT_ENABLED"):
-            config.eval.ttt_enabled = True
-        if _env_missing("TTT_OPTIMIZER"):
-            config.eval.ttt_optimizer = "sgd"
-        if _env_missing("TTT_TEMPERATURE"):
-            config.eval.ttt_temperature = 1.0
-        if _env_missing("TTT_CHUNK_SIZE"):
-            config.eval.ttt_chunk_size = 32768
-        if _env_missing("TTT_EPOCHS"):
-            config.eval.ttt_epochs = 3
-        if _env_missing("TTT_LR_SCHEDULE"):
-            config.eval.ttt_lr_schedule = "cosine_chunks"
-        if _env_missing("TTT_SGD_MOMENTUM"):
-            config.eval.ttt_sgd_momentum = 0.9
-        if _env_missing("TTT_GRAD_CLIP_NORM"):
-            config.eval.ttt_grad_clip_norm = 1.0
-        if _env_missing("EXPORT_QUANTIZER"):
-            config.export.export_quantizer = "rowclip_int6"
-        return
-
-    # Shared frontier defaults for both frontier_candidate and frontier_lean
-    if _env_missing("ACTIVATION_MODE"):
-        config.model.activation_mode = "leaky_relu2"
-    if _env_missing("EMA_WARMUP_STYLE"):
-        config.train.ema_warmup_style = "step_aware"
-    if _env_missing("QAT_MODE"):
-        config.train.qat_mode = "soft_round"
-    if _env_missing("QAT_START_THRESHOLD") and _env_missing("LATE_QAT_THRESHOLD"):
-        config.train.qat_start_threshold = 0.15
-    if _env_missing("LEAKY_RELU_SLOPE"):
-        config.model.leaky_relu_slope = 0.9
-    if _env_missing("TTT_OPTIMIZER"):
-        config.eval.ttt_optimizer = "adamw"
-    if _env_missing("TTT_TEMPERATURE"):
-        config.eval.ttt_temperature = 0.98
-    if _env_missing("TTT_CHUNK_SIZE"):
-        config.eval.ttt_chunk_size = 32768
-    if _env_missing("TTT_EPOCHS"):
-        config.eval.ttt_epochs = 3
-    if _env_missing("TTT_LR_SCHEDULE"):
-        config.eval.ttt_lr_schedule = "cosine_chunks"
-    if _env_missing("TTT_GROUPED_LR"):
-        config.eval.ttt_grouped_lr = True
-    if _env_missing("TTT_HEAD_LR_SCALE"):
-        config.eval.ttt_head_lr_scale = 1.5
-    if _env_missing("TTT_Q_LR_SCALE"):
-        config.eval.ttt_q_lr_scale = 1.0
-    if _env_missing("TTT_V_LR_SCALE"):
-        config.eval.ttt_v_lr_scale = 1.0
-    if _env_missing("TTT_GRAD_CLIP_NORM"):
-        config.eval.ttt_grad_clip_norm = 1.0
-    if _env_missing("EXPORT_QUANTIZER"):
-        config.export.export_quantizer = "full_gptq_int5"
-    if _env_missing("SELECTIVE_PRUNING_ENABLED"):
-        config.export.selective_pruning_enabled = True
-    if _env_missing("TTT_POLYAK_DECAY"):
-        config.eval.ttt_polyak_decay = 0.998
-    if _env_missing("MUON_BANKING_ENABLED"):
-        config.train.muon_banking_enabled = True
-    if _env_missing("EXPORT_COMPRESSOR"):
-        config.export.compressor = "lzma"
-    if _env_missing("SHARD_ORDER"):
-        config.train.shard_order = "perplexity"
-    if _env_missing("NGRAM_EVAL_ENABLED"):
-        config.eval.ngram_eval_enabled = True
-
-    if config.model_preset == "frontier_candidate":
-        # Kitchen-sink: bigger model, fewer steps (~105ms/step, ~5700 steps)
-        if _env_missing("NUM_HEADS"):
-            config.model.num_heads = 8
-        if _env_missing("NUM_KV_HEADS"):
-            config.model.num_kv_heads = 8
-        if _env_missing("MLP_MULT"):
-            config.model.mlp_mult = 3.5
-        if _env_missing("XSA_LAST_N"):
-            config.model.xsa_last_n = config.model.num_layers
-        if _env_missing("BIGRAM_VOCAB_SIZE"):
-            config.model.bigram_vocab_size = 8192
-        if _env_missing("GLU_VALUES"):
-            config.model.glu_values = True
-    else:
-        # frontier_lean: fast model, more steps (~85ms/step, ~7000 steps)
-        # Uses 4096 BigramHash (not 8192) to stay lean but use artifact headroom (~12.5MB + ~1MB = ~13.5MB)
-        if _env_missing("NUM_HEADS"):
-            config.model.num_heads = 8
-        if _env_missing("NUM_KV_HEADS"):
-            config.model.num_kv_heads = 4
-        if _env_missing("MLP_MULT"):
-            config.model.mlp_mult = 3.0
-        if _env_missing("XSA_LAST_N"):
-            config.model.xsa_last_n = 4
-        if _env_missing("BIGRAM_VOCAB_SIZE"):
-            config.model.bigram_vocab_size = 4096
-        if _env_missing("GLU_VALUES"):
-            config.model.glu_values = False
-
-
-def _apply_run_profile(config: "ExperimentConfig") -> None:
-    _validate_choice("RUN_PROFILE", config.run_profile, VALID_RUN_PROFILES)
-    if not config.run_profile:
-        return
-    if config.run_profile == "smoke_local":
-        if _env_missing("ENABLE_COMPILE"):
-            config.train.enable_compile = False
-        if _env_missing("TRAIN_BATCH_TOKENS"):
-            config.train.train_batch_tokens = 4096
-        if _env_missing("TRAIN_SEQ_LEN"):
-            config.train.train_seq_len = 256
-        if _env_missing("EVAL_SEQ_LEN"):
-            config.eval.eval_seq_len = 256
-        if _env_missing("VAL_MAX_SEQS"):
-            config.eval.val_max_seqs = 32
-        if _env_missing("MAX_WALLCLOCK_SECONDS"):
-            config.train.max_wallclock_seconds = 0.0
-        if _env_missing("ZSTD_LEVEL"):
-            config.export.zstd_level = 3
-        if _env_missing("GPTQ_REFINE_STEPS"):
-            config.export.gptq_refine_steps = 1
-        if _env_missing("GPTQ_CALIB_BATCHES"):
-            config.export.gptq_calib_batches = 4
-        return
-    if config.run_profile == "debug_1gpu_200step":
-        if _env_missing("ITERATIONS"):
-            config.train.iterations = 200
-        if _env_missing("TRAIN_BATCH_TOKENS"):
-            config.train.train_batch_tokens = 32768
-        if _env_missing("TRAIN_SEQ_LEN"):
-            config.train.train_seq_len = 512
-        if _env_missing("EVAL_SEQ_LEN"):
-            config.eval.eval_seq_len = 512
-        if _env_missing("VAL_BATCH_SIZE"):
-            config.train.val_batch_size = 32768
-        if _env_missing("VAL_LOSS_EVERY"):
-            config.train.val_loss_every = 0
-        if _env_missing("TRAIN_LOG_EVERY"):
-            config.train.train_log_every = 50
-        if _env_missing("VAL_MAX_SEQS"):
-            config.eval.val_max_seqs = 256
-        if _env_missing("MAX_WALLCLOCK_SECONDS"):
-            config.train.max_wallclock_seconds = 0.0
-        if _env_missing("GPTQ_CALIB_BATCHES"):
-            config.export.gptq_calib_batches = 16
-        return
-    if config.run_profile == "gate_8gpu_120s":
-        if _env_missing("MAX_WALLCLOCK_SECONDS"):
-            config.train.max_wallclock_seconds = 120.0
-        if _env_missing("VAL_LOSS_EVERY"):
-            config.train.val_loss_every = 0
-        if _env_missing("VAL_MAX_SEQS"):
-            config.eval.val_max_seqs = 256
-        if _env_missing("TTT_ENABLED"):
-            config.eval.ttt_enabled = False
-        if _env_missing("GPTQ_CALIB_BATCHES"):
-            config.export.gptq_calib_batches = 64
-        return
-    if config.run_profile == "full_8gpu_600s":
-        if _env_missing("MAX_WALLCLOCK_SECONDS"):
-            config.train.max_wallclock_seconds = 600.0
-        if _env_missing("VAL_MAX_SEQS"):
-            config.eval.val_max_seqs = 0
-        if _env_missing("TTT_ENABLED"):
-            config.eval.ttt_enabled = False
-        return
-    if _env_missing("MAX_WALLCLOCK_SECONDS"):
-        config.train.max_wallclock_seconds = 600.0
-    if _env_missing("VAL_MAX_SEQS"):
-        config.eval.val_max_seqs = 0
-    if _env_missing("TTT_ENABLED"):
-        config.eval.ttt_enabled = True
-
-
 def _validate_config(config: "ExperimentConfig") -> None:
-    _validate_choice("MODEL_PRESET", config.model_preset, VALID_MODEL_PRESETS)
-    _validate_choice("RUN_PROFILE", config.run_profile, VALID_RUN_PROFILES)
     _validate_choice("ACTIVATION_MODE", config.model.activation_mode, VALID_ACTIVATION_MODES)
-    _validate_choice("EMA_WARMUP_STYLE", config.train.ema_warmup_style, VALID_EMA_WARMUP_STYLES)
     _validate_choice("QAT_MODE", config.train.qat_mode, VALID_QAT_MODES)
-    _validate_choice("TTT_OPTIMIZER", config.eval.ttt_optimizer, VALID_TTT_OPTIMIZERS)
-    _validate_choice("TTT_LR_SCHEDULE", config.eval.ttt_lr_schedule, VALID_TTT_LR_SCHEDULES)
     _validate_choice("EXPORT_QUANTIZER", config.export.export_quantizer, VALID_EXPORT_QUANTIZERS)
-    if config.eval.ngram_eval_enabled:
-        if config.eval.ngram_eval_chunk_tokens < config.eval.eval_seq_len:
-            raise ValueError("NGRAM_EVAL_CHUNK_TOKENS must be >= EVAL_SEQ_LEN")
-        if (config.eval.ngram_eval_chunk_tokens - config.eval.eval_seq_len) % config.eval.sliding_stride != 0:
-            raise ValueError(
-                "NGRAM_EVAL_CHUNK_TOKENS must align with sliding segments: "
-                "(NGRAM_EVAL_CHUNK_TOKENS - EVAL_SEQ_LEN) % EVAL_STRIDE must be 0"
-            )
     config.train.qat_enabled = config.train.qat_mode != "off"
     config.train.late_qat_threshold = config.train.qat_start_threshold
 
 
 @dataclass
 class ExperimentConfig:
-    model_preset: str = field(default_factory=lambda: _env_str("MODEL_PRESET", "control_reference").lower())
-    run_profile: str = field(default_factory=lambda: _env_str("RUN_PROFILE", "").lower())
     data: DataConfig = field(default_factory=DataConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
     train: TrainConfig = field(default_factory=TrainConfig)
@@ -551,14 +219,8 @@ class ExperimentConfig:
     export: ExportConfig = field(default_factory=ExportConfig)
 
     @classmethod
-    def from_env(cls, *, model_preset: str | None = None, run_profile: str | None = None) -> "ExperimentConfig":
+    def from_env(cls) -> "ExperimentConfig":
         config = cls()
-        if model_preset is not None:
-            config.model_preset = model_preset
-        if run_profile is not None:
-            config.run_profile = run_profile
-        _apply_model_preset(config)
-        _apply_run_profile(config)
         _validate_config(config)
         return config
 
@@ -579,7 +241,6 @@ import glob
 import hashlib
 import io
 import math
-import lzma
 import os
 import threading
 import time
@@ -641,7 +302,6 @@ class EvalResult:
     eval_ms: float
     stride: int | None = None
     eval_seq_len: int | None = None
-    doc_isolated: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -658,8 +318,6 @@ def tensor_max_abs_error(a: Tensor, b: Tensor) -> float:
 
 
 def _compress_bytes(raw: bytes, config: ExportConfig) -> bytes:
-    if config.normalized_compressor() == "lzma":
-        return lzma.compress(raw, preset=6)
     if config.normalized_compressor() == "zstd" and zstd is not None:
         return zstd.ZstdCompressor(level=config.zstd_level).compress(raw)
     return zlib.compress(raw, 9)
@@ -667,17 +325,13 @@ def _compress_bytes(raw: bytes, config: ExportConfig) -> bytes:
 
 def _decompress_bytes(blob: bytes, config: ExportConfig, compressor: str | None = None) -> bytes:
     preferred = (compressor or config.normalized_compressor()).strip().lower()
-    if preferred == "lzma":
-        candidates = ("lzma", "zstd", "zlib")
-    elif preferred == "zstd":
-        candidates = ("zstd", "zlib", "lzma")
+    if preferred == "zstd":
+        candidates = ("zstd", "zlib")
     else:
-        candidates = ("zlib", "zstd", "lzma")
+        candidates = ("zlib", "zstd")
     last_error: Exception | None = None
     for candidate in candidates:
         try:
-            if candidate == "lzma":
-                return lzma.decompress(blob)
             if candidate == "zstd":
                 if zstd is None:
                     continue
@@ -916,36 +570,6 @@ def load_data_shard(path: Path) -> Tensor:
     return torch.from_numpy(tokens_np.astype(np.uint16, copy=False))
 
 
-def rank_shards_by_perplexity(
-    pattern: str,
-    model: nn.Module,
-    device: torch.device,
-    n_tokens: int = 4096,
-    seq_len: int = 512,
-) -> list[Path]:
-    """Rank training shards by model perplexity (easy → hard curriculum)."""
-    files = [Path(p) for p in sorted(glob.glob(pattern))]
-    if not files:
-        return files
-    losses: list[tuple[float, Path]] = []
-    model.eval()
-    with torch.no_grad():
-        for path in files:
-            tokens = load_data_shard(path)
-            n = min(n_tokens, tokens.numel() - 1)
-            if n < seq_len:
-                losses.append((0.0, path))
-                continue
-            x = tokens[:n].to(device=device, dtype=torch.int64).reshape(-1, seq_len)
-            y = tokens[1 : n + 1].to(device=device, dtype=torch.int64).reshape(-1, seq_len)
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                loss = model(x, y)
-            losses.append((float(loss.item()), path))
-    model.train()
-    losses.sort(key=lambda t: t[0])
-    return [path for _, path in losses]
-
-
 class TokenStream:
     def __init__(self, pattern: str, file_order: list[Path] | None = None):
         self.files = file_order if file_order is not None else [Path(p) for p in sorted(glob.glob(pattern))]
@@ -1072,18 +696,6 @@ def _score_token_bytes(prev_ids: Tensor, tgt_ids: Tensor, luts: tuple[Tensor, Te
     return token_bytes
 
 
-def _document_spans(tokens: Tensor, bos_id: int) -> list[tuple[int, int]]:
-    starts = (tokens[:-1] == bos_id).nonzero(as_tuple=False).flatten().tolist()
-    if not starts:
-        return [(0, tokens.numel() - 1)]
-    spans: list[tuple[int, int]] = []
-    for idx, start in enumerate(starts):
-        end = starts[idx + 1] if idx + 1 < len(starts) else tokens.numel() - 1
-        if end - start > 1:
-            spans.append((start, end))
-    return spans
-
-
 class RMSNorm(nn.Module):
     def __init__(self, eps: float | None = None):
         super().__init__()
@@ -1095,7 +707,7 @@ class RMSNorm(nn.Module):
 
 class CastedLinear(nn.Linear):
     _qat_enabled: bool = False
-    _qat_mode: str = "ste"
+    _qat_mode: str = "soft_round"
     _soft_round_alpha: float = 1.0
 
     def forward(self, x: Tensor) -> Tensor:
@@ -1278,16 +890,12 @@ class CausalSelfAttention(nn.Module):
         proj = (y_grouped * v_norm).sum(dim=-1, keepdim=True) * v_norm
         return (y_grouped - proj).reshape(bsz, seqlen, num_heads, head_dim)
 
-    def forward(self, x: Tensor, v_embed: Tensor | None = None, q_delta: Tensor | None = None, v_delta: Tensor | None = None) -> Tensor:
+    def forward(self, x: Tensor, v_embed: Tensor | None = None) -> Tensor:
         bsz, seqlen, dim = x.shape
         q = self.c_q(x)
-        if q_delta is not None:
-            q = q + q_delta
         q = q.reshape(bsz, seqlen, self.num_heads, self.head_dim)
         k = self.c_k(x).reshape(bsz, seqlen, self.num_kv_heads, self.head_dim)
         v = self.c_v(x)
-        if v_delta is not None:
-            v = v + v_delta
         if v_embed is not None:
             v = v + v_embed
         v = v.reshape(bsz, seqlen, self.num_kv_heads, self.head_dim)
@@ -1303,43 +911,6 @@ class CausalSelfAttention(nn.Module):
         if self.use_xsa:
             y = self._xsa_efficient(y, v)
         return self.proj(y.reshape(bsz, seqlen, dim))
-
-
-class SmearGate(nn.Module):
-    def __init__(self, dim: int):
-        super().__init__()
-        self.gate = nn.Parameter(torch.zeros(dim, dtype=torch.float32))
-
-    def forward(self, x: Tensor) -> Tensor:
-        gate = torch.sigmoid(self.gate.to(dtype=x.dtype))[None, None, :]
-        x_prev = torch.cat([torch.zeros_like(x[:, :1]), x[:, :-1]], dim=1)
-        return (1.0 - gate) * x + gate * x_prev
-
-
-class BigramHashEmbedding(nn.Module):
-    def __init__(self, bigram_vocab_size: int, bigram_dim: int, model_dim: int):
-        super().__init__()
-        self.bigram_vocab_size = bigram_vocab_size
-        self.embed = nn.Embedding(bigram_vocab_size, bigram_dim)
-        nn.init.zeros_(self.embed.weight)
-        self.proj = CastedLinear(bigram_dim, model_dim, bias=False) if bigram_dim != model_dim else None
-        if self.proj is not None:
-            nn.init.zeros_(self.proj.weight)
-        self.scale = nn.Parameter(torch.tensor(0.05, dtype=torch.float32))
-
-    def _hash(self, tokens: Tensor) -> Tensor:
-        token_int = tokens.to(torch.int32)
-        modulo = self.bigram_vocab_size - 1
-        out = torch.empty_like(token_int)
-        out[..., 0] = modulo
-        out[..., 1:] = torch.bitwise_xor(36313 * token_int[..., 1:], 27191 * token_int[..., :-1]) % modulo
-        return out.long()
-
-    def forward(self, token_ids: Tensor) -> Tensor:
-        hidden = self.embed(self._hash(token_ids))
-        if self.proj is not None:
-            hidden = self.proj(hidden)
-        return hidden * self.scale.to(dtype=hidden.dtype)
 
 
 class ValueEmbedding(nn.Module):
@@ -1400,43 +971,11 @@ class TransformerBlock(nn.Module):
         self.resid_mix = nn.Parameter(torch.stack((torch.ones(config.model_dim), torch.zeros(config.model_dim))).float())
         self.ln_scale_factor = 1.0 / math.sqrt(layer_idx + 1) if config.ln_scale else 1.0
 
-    def forward(self, x: Tensor, x0: Tensor, v_embed: Tensor | None = None, q_delta: Tensor | None = None, v_delta: Tensor | None = None) -> Tensor:
+    def forward(self, x: Tensor, x0: Tensor, v_embed: Tensor | None = None) -> Tensor:
         mix = self.resid_mix.to(dtype=x.dtype)
         x_in = mix[0][None, None, :] * x + mix[1][None, None, :] * x0
-        attn_out = self.attn(self.attn_norm(x_in) * self.ln_scale_factor, v_embed=v_embed, q_delta=q_delta, v_delta=v_delta)
+        attn_out = self.attn(self.attn_norm(x_in) * self.ln_scale_factor, v_embed=v_embed)
         x_out = x_in + self.attn_scale.to(dtype=x.dtype)[None, None, :] * attn_out
-        x_out = x_out + self.mlp_scale.to(dtype=x.dtype)[None, None, :] * self.mlp(
-            self.mlp_norm(x_out) * self.ln_scale_factor
-        )
-        return x_out
-
-
-class LocalMixerBlock(nn.Module):
-    def __init__(self, config: ModelConfig, layer_idx: int):
-        super().__init__()
-        self.kernel_size = config.local_kernel_size
-        self.mix_norm = RMSNorm()
-        self.mlp_norm = RMSNorm()
-        self.mix_proj = CastedLinear(config.model_dim, config.model_dim, bias=False)
-        self.mix_proj._zero_init = True
-        self.mlp = MLP(config.model_dim, config.mlp_mult, config.activation_mode, config.leaky_relu_slope)
-        self.mix_scale = nn.Parameter(torch.ones(config.model_dim, dtype=torch.float32))
-        self.mlp_scale = nn.Parameter(torch.ones(config.model_dim, dtype=torch.float32))
-        self.resid_mix = nn.Parameter(torch.stack((torch.ones(config.model_dim), torch.zeros(config.model_dim))).float())
-        self.dw_weight = nn.Parameter(torch.zeros(config.model_dim, 1, self.kernel_size, dtype=torch.float32))
-        self.ln_scale_factor = 1.0 / math.sqrt(layer_idx + 1) if config.ln_scale else 1.0
-        with torch.no_grad():
-            self.dw_weight[:, 0, -1] = 1.0
-
-    def forward(self, x: Tensor, x0: Tensor) -> Tensor:
-        mix = self.resid_mix.to(dtype=x.dtype)
-        x_in = mix[0][None, None, :] * x + mix[1][None, None, :] * x0
-        local = self.mix_norm(x_in) * self.ln_scale_factor
-        local_t = local.transpose(1, 2)
-        local_t = F.pad(local_t, (self.kernel_size - 1, 0))
-        local_t = F.conv1d(local_t, self.dw_weight.to(dtype=local.dtype), groups=local.size(-1))
-        local = self.mix_proj(local_t.transpose(1, 2))
-        x_out = x_in + self.mix_scale.to(dtype=x.dtype)[None, None, :] * local
         x_out = x_out + self.mlp_scale.to(dtype=x.dtype)[None, None, :] * self.mlp(
             self.mlp_norm(x_out) * self.ln_scale_factor
         )
@@ -1451,18 +990,12 @@ class ParameterGolfModel(nn.Module):
         self.tie_embeddings = model_config.tie_embeddings
         self.logit_softcap = model_config.logit_softcap
         self.tok_emb = nn.Embedding(vocab_size, model_config.model_dim)
-        self.bigram = (
-            BigramHashEmbedding(model_config.bigram_vocab_size, model_config.bigram_dim, model_config.model_dim)
-            if model_config.bigram_vocab_size > 0
-            else None
-        )
-        self.smear = SmearGate(model_config.model_dim)
         self.lower_replace_layers = model_config.lower_replace_layers
         self.use_unet_skips = model_config.use_unet_skips
         if self.lower_replace_layers > 0:
-            self.lower_shared_blocks = nn.ModuleList(
-                [LocalMixerBlock(model_config, layer_idx=i) for i in range(model_config.local_shared_blocks)]
-            )
+            # lower_replace_layers path: LocalMixerBlock lower stack (not used in standard config)
+            # Kept for model compatibility but lower_replace_layers=0 by default
+            self.lower_shared_blocks = nn.ModuleList()
             upper_layers = model_config.num_layers - self.lower_replace_layers
             self.upper_blocks = nn.ModuleList(
                 [
@@ -1561,28 +1094,15 @@ class ParameterGolfModel(nn.Module):
 
     def _stem(self, input_ids: Tensor) -> Tensor:
         x = self.tok_emb(input_ids)
-        if self.bigram is not None:
-            x = x + self.bigram(input_ids)
-        x = F.rms_norm(x, (x.size(-1),))
-        return self.smear(x)
+        return F.rms_norm(x, (x.size(-1),))
 
-    def _get_lora_deltas(self, lora, block_idx: int, x: Tensor) -> tuple[Tensor | None, Tensor | None]:
-        if lora is None:
-            return None, None
-        q_lora = lora.q_loras[block_idx]
-        v_lora = lora.v_loras[block_idx]
-        qd = q_lora(x) if q_lora is not None else None
-        vd = v_lora(x) if v_lora is not None else None
-        return qd, vd
-
-    def _run_control_stack(self, x: Tensor, input_ids: Tensor, lora=None) -> Tensor:
+    def _run_control_stack(self, x: Tensor, input_ids: Tensor) -> Tensor:
         x0 = x
         skips: list[Tensor] = []
         cache: dict[str, Tensor] = {}
         for idx in range(self.num_encoder_layers):
             ve = self._get_ve(idx, input_ids, cache)
-            qd, vd = self._get_lora_deltas(lora, idx, x)
-            x = self.upper_blocks[idx](x, x0, v_embed=ve, q_delta=qd, v_delta=vd)
+            x = self.upper_blocks[idx](x, x0, v_embed=ve)
             if self.use_unet_skips:
                 skips.append(x)
         for idx in range(self.num_decoder_layers):
@@ -1590,33 +1110,16 @@ class ParameterGolfModel(nn.Module):
             if self.use_unet_skips and skips:
                 x = x + self.skip_weights[idx].to(dtype=x.dtype)[None, None, :] * skips.pop()
             ve = self._get_ve(logical_idx, input_ids, cache)
-            qd, vd = self._get_lora_deltas(lora, logical_idx, x)
-            x = self.upper_blocks[logical_idx](x, x0, v_embed=ve, q_delta=qd, v_delta=vd)
+            x = self.upper_blocks[logical_idx](x, x0, v_embed=ve)
         return x
 
-    def _run_moonshot_stack(self, x: Tensor, input_ids: Tensor, lora=None) -> Tensor:
-        x0 = x
-        cache: dict[str, Tensor] = {}
-        for idx in range(self.lower_replace_layers):
-            block = self.lower_shared_blocks[idx % len(self.lower_shared_blocks)]
-            x = block(x, x0)
-        for idx, block in enumerate(self.upper_blocks):
-            logical_idx = self.lower_replace_layers + idx
-            ve = self._get_ve(logical_idx, input_ids, cache)
-            qd, vd = self._get_lora_deltas(lora, logical_idx, x)
-            x = block(x, x0, v_embed=ve, q_delta=qd, v_delta=vd)
-        return x
-
-    def _hidden(self, input_ids: Tensor, lora=None) -> Tensor:
+    def _hidden(self, input_ids: Tensor) -> Tensor:
         x = self._stem(input_ids)
-        if self.lower_replace_layers > 0:
-            x = self._run_moonshot_stack(x, input_ids, lora=lora)
-        else:
-            x = self._run_control_stack(x, input_ids, lora=lora)
+        x = self._run_control_stack(x, input_ids)
         return self.final_norm(x)
 
-    def forward_logits(self, input_ids: Tensor, lora=None, temperature: float = 1.0) -> Tensor:
-        hidden = self._hidden(input_ids, lora=lora)
+    def forward_logits(self, input_ids: Tensor, temperature: float = 1.0) -> Tensor:
+        hidden = self._hidden(input_ids)
         bsz, sl, dim = hidden.shape
         hidden_flat = hidden.reshape(-1, dim)
         if self.tie_embeddings:
@@ -1626,8 +1129,6 @@ class ParameterGolfModel(nn.Module):
                 raise RuntimeError("lm_head is required when tie_embeddings=False")
             logits_proj = self.lm_head(hidden_flat)
         logits_proj = logits_proj.view(bsz, sl, self.vocab_size)
-        if lora is not None:
-            logits_proj = logits_proj + lora.lm_head_lora(hidden)
         if temperature != 1.0:
             logits_proj = logits_proj / temperature
         if self.logit_softcap > 0:
@@ -1636,11 +1137,10 @@ class ParameterGolfModel(nn.Module):
             logits = logits_proj
         return logits
 
-    def forward(self, input_ids: Tensor, target_ids: Tensor, lora=None, temperature: float = 1.0) -> Tensor:
-        # Fast path: fused linear + CE when Liger is available and no LoRA/softcap interference
+    def forward(self, input_ids: Tensor, target_ids: Tensor, temperature: float = 1.0) -> Tensor:
+        # Fast path: fused linear + CE when Liger is available and no softcap interference
         if (
             _liger_available
-            and lora is None
             and self.logit_softcap <= 0
             and temperature == 1.0
             and self.tie_embeddings
@@ -1651,488 +1151,12 @@ class ParameterGolfModel(nn.Module):
             return LigerFusedLinearCrossEntropyFunction.apply(
                 hidden_flat, self.tok_emb.weight, targets, None, 0, 0, 0.0, True, "mean",
             )
-        logits = self.forward_logits(input_ids, lora=lora, temperature=temperature).reshape(-1, self.vocab_size)
+        logits = self.forward_logits(input_ids, temperature=temperature).reshape(-1, self.vocab_size)
         targets = target_ids.reshape(-1)
-        if lora is not None:
-            bsz, sl = input_ids.shape
-            return F.cross_entropy(logits.float(), targets, reduction="none").reshape(bsz, sl)
         return F.cross_entropy(logits.float(), targets, reduction="mean")
 
 
-# ---------------------------------------------------------------------------
-# TEST-TIME TRAINING (LoRA)
-# ---------------------------------------------------------------------------
-
 BOS_ID = 1
-
-
-class BatchedLinearLoRA(nn.Module):
-    """LoRA adapter with independent weights per batch element."""
-
-    def __init__(self, bsz: int, in_features: int, out_features: int, rank: int):
-        super().__init__()
-        self.in_features = in_features
-        self.A = nn.Parameter(torch.empty(bsz, rank, in_features))
-        self.B = nn.Parameter(torch.zeros(bsz, out_features, rank))
-        self.reset()
-
-    def forward(self, x: Tensor) -> Tensor:
-        return (x @ self.A.transpose(1, 2)) @ self.B.transpose(1, 2)
-
-    def reset(self) -> None:
-        bound = 1.0 / math.sqrt(self.in_features)
-        with torch.no_grad():
-            self.A.uniform_(-bound, bound)
-            self.B.zero_()
-
-
-class BatchedTTTLoRA(nn.Module):
-    """All LoRA adapters for one batch: LM head + Q/V per transformer block."""
-
-    def __init__(self, bsz: int, model: ParameterGolfModel, rank: int):
-        super().__init__()
-        dim = model.config.model_dim
-        vocab = model.vocab_size
-        self.lm_head_lora = BatchedLinearLoRA(bsz, dim, vocab, rank)
-        self.q_loras = nn.ModuleList()
-        self.v_loras = nn.ModuleList()
-        num_blocks = model.config.num_layers
-        for layer_idx in range(num_blocks):
-            if layer_idx < model.lower_replace_layers:
-                self.q_loras.append(None)
-                self.v_loras.append(None)
-            else:
-                upper_idx = layer_idx - model.lower_replace_layers
-                block = model.upper_blocks[upper_idx]
-                self.q_loras.append(BatchedLinearLoRA(bsz, dim, block.attn.c_q.weight.shape[0], rank))
-                self.v_loras.append(BatchedLinearLoRA(bsz, dim, block.attn.c_v.weight.shape[0], rank))
-
-    def reset(self) -> None:
-        for m in self.modules():
-            if isinstance(m, BatchedLinearLoRA):
-                m.reset()
-
-
-def _reset_ttt_optimizer(opt: torch.optim.Optimizer) -> None:
-    for group in opt.param_groups:
-        for p in group["params"]:
-            s = opt.state.get(p)
-            if not s:
-                continue
-            for key, value in s.items():
-                if torch.is_tensor(value):
-                    value.zero_()
-                elif isinstance(value, (int, float)):
-                    s[key] = type(value)()
-
-
-def _build_ttt_param_groups(
-    lora: BatchedTTTLoRA,
-    *,
-    base_lr: float,
-    grouped_lr: bool,
-    head_lr_scale: float,
-    q_lr_scale: float,
-    v_lr_scale: float,
-) -> list[dict[str, Any]]:
-    if not grouped_lr:
-        return [{"params": list(lora.parameters()), "lr": base_lr, "base_lr": base_lr, "group_name": "all"}]
-
-    grouped: dict[str, dict[str, Any]] = {}
-    for name, param in lora.named_parameters():
-        if not param.requires_grad:
-            continue
-        if name.startswith("lm_head_lora"):
-            group_name, lr_scale = "lm_head", head_lr_scale
-        elif ".q_loras." in name:
-            group_name, lr_scale = "q_lora", q_lr_scale
-        elif ".v_loras." in name:
-            group_name, lr_scale = "v_lora", v_lr_scale
-        else:
-            group_name, lr_scale = "other", 1.0
-        if group_name not in grouped:
-            grouped[group_name] = {
-                "params": [],
-                "lr": base_lr * lr_scale,
-                "base_lr": base_lr * lr_scale,
-                "group_name": group_name,
-            }
-        grouped[group_name]["params"].append(param)
-    return [group for _, group in sorted(grouped.items()) if group["params"]]
-
-
-def _build_ttt_optimizer(
-    lora: BatchedTTTLoRA,
-    optimizer_name: str,
-    lr: float,
-    betas: tuple[float, float],
-    weight_decay: float,
-    *,
-    grouped_lr: bool,
-    head_lr_scale: float,
-    q_lr_scale: float,
-    v_lr_scale: float,
-    sgd_momentum: float,
-) -> torch.optim.Optimizer:
-    param_groups = _build_ttt_param_groups(
-        lora,
-        base_lr=lr,
-        grouped_lr=grouped_lr,
-        head_lr_scale=head_lr_scale,
-        q_lr_scale=q_lr_scale,
-        v_lr_scale=v_lr_scale,
-    )
-    if optimizer_name == "adamw":
-        return torch.optim.AdamW(param_groups, lr=lr, betas=betas, eps=1e-10, weight_decay=weight_decay)
-    return torch.optim.SGD(param_groups, lr=lr, momentum=sgd_momentum, weight_decay=weight_decay)
-
-
-def _ttt_schedule_scale(
-    schedule: str,
-    chunk_idx: int,
-    max_chunks: int,
-    cosine_min_lr_scale: float,
-) -> float:
-    if schedule == "constant" or max_chunks <= 1:
-        return 1.0
-    progress = chunk_idx / max(max_chunks - 1, 1)
-    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
-    return cosine_min_lr_scale + (1.0 - cosine_min_lr_scale) * cosine
-
-
-def _apply_ttt_lr_schedule(opt: torch.optim.Optimizer, schedule_scale: float) -> None:
-    for group in opt.param_groups:
-        base_lr = float(group.get("base_lr", group["lr"]))
-        group["lr"] = base_lr * schedule_scale
-
-
-def _find_docs(all_tokens: Tensor) -> list[tuple[int, int]]:
-    """Return (start_offset, length) for each document, identified by BOS boundaries."""
-    bos_positions = (all_tokens == BOS_ID).nonzero(as_tuple=True)[0].numpy()
-    docs: list[tuple[int, int]] = []
-    for i in range(len(bos_positions)):
-        start = int(bos_positions[i])
-        end = int(bos_positions[i + 1]) if i + 1 < len(bos_positions) else all_tokens.numel()
-        if i + 1 < len(bos_positions):
-            end += 1
-        if end - start >= 2:
-            docs.append((start, end - start))
-    return docs
-
-
-def _compute_chunk_window(
-    ci: int, pred_len: int, num_chunks: int, chunk_size: int, eval_seq_len: int
-) -> tuple[int, int, int, int]:
-    """Return (win_start, win_len, chunk_offset, chunk_len) for chunk ci."""
-    chunk_start = ci * chunk_size
-    chunk_end = pred_len if ci == num_chunks - 1 else (ci + 1) * chunk_size
-    win_start = max(0, chunk_end - eval_seq_len)
-    win_len = chunk_end - win_start
-    chunk_offset = chunk_start - win_start
-    chunk_len = chunk_end - chunk_start
-    return win_start, win_len, chunk_offset, chunk_len
-
-
-def _accumulate_bpb(
-    ptl: Tensor,
-    x: Tensor,
-    y: Tensor,
-    batch_i: int,
-    chunk_offset: int,
-    chunk_len: int,
-    luts: tuple[Tensor, Tensor, Tensor],
-    loss_sum: Tensor,
-    byte_sum: Tensor,
-    token_count: Tensor,
-) -> None:
-    """Add one doc-chunk's contribution to the running BPB accumulators."""
-    lbl = ptl[batch_i, chunk_offset : chunk_offset + chunk_len].to(torch.float64)
-    prev = x[batch_i, chunk_offset : chunk_offset + chunk_len]
-    tgt = y[batch_i, chunk_offset : chunk_offset + chunk_len]
-    tok_bytes = _score_token_bytes(prev, tgt, luts).to(torch.float64)
-    loss_sum += lbl.sum()
-    byte_sum += tok_bytes.sum()
-    token_count += chunk_len
-
-
-def eval_ttt(
-    config: ExperimentConfig,
-    model: nn.Module,
-    rank: int,
-    world_size: int,
-    device: torch.device,
-    val_tokens: Tensor,
-    luts: tuple[Tensor, Tensor, Tensor],
-    precomputed_docs: list[tuple[int, int]] | None = None,
-) -> EvalResult:
-    """Score-first LoRA test-time training evaluation."""
-    if not config.eval.ttt_enforce_score_first:
-        raise ValueError("TTT must run with score-first enforcement enabled")
-    if config.eval.ttt_allow_hindsight_selection:
-        raise ValueError("Hindsight selection is disabled in the strict-legal TTT path")
-    docs = precomputed_docs if precomputed_docs is not None else _find_docs(val_tokens)
-    rank_docs = docs[(len(docs) * rank) // world_size : (len(docs) * (rank + 1)) // world_size]
-    chunk_size = config.eval.ttt_chunk_size
-    eval_seq_len = config.eval.eval_seq_len or config.train.train_seq_len
-    if chunk_size > eval_seq_len:
-        raise ValueError(
-            "TTT_CHUNK_SIZE must be <= EVAL_SEQ_LEN in the current TTT implementation; "
-            "the 32K-chunk path needs sliding-within-chunk scoring before it is valid"
-        )
-    batch_size = config.eval.ttt_batch_size
-    lora_rank = config.eval.ttt_lora_rank
-
-    rank_docs.sort(key=lambda d: (d[1] - 2) // chunk_size)
-
-    base_model = model
-    while hasattr(base_model, "_orig_mod"):
-        base_model = base_model._orig_mod
-
-    base_model.eval()
-    for p in base_model.parameters():
-        p.requires_grad_(False)
-
-    lora = BatchedTTTLoRA(batch_size, base_model, lora_rank).to(device)
-    opt = _build_ttt_optimizer(
-        lora,
-        config.eval.ttt_optimizer,
-        config.eval.ttt_lora_lr,
-        (config.train.beta1, config.train.beta2),
-        config.eval.ttt_weight_decay,
-        grouped_lr=config.eval.ttt_grouped_lr,
-        head_lr_scale=config.eval.ttt_head_lr_scale,
-        q_lr_scale=config.eval.ttt_q_lr_scale,
-        v_lr_scale=config.eval.ttt_v_lr_scale,
-        sgd_momentum=config.eval.ttt_sgd_momentum,
-    )
-
-    loss_sum = torch.zeros((), device=device, dtype=torch.float64)
-    byte_sum = torch.zeros((), device=device, dtype=torch.float64)
-    token_count = torch.zeros((), device=device, dtype=torch.float64)
-    start = time.perf_counter()
-
-    for bi in range(0, len(rank_docs), batch_size):
-        batch = rank_docs[bi : bi + batch_size]
-        bsz = len(batch)
-
-        if bsz == batch_size:
-            cur_lora, cur_opt = lora, opt
-            cur_lora.reset()
-            _reset_ttt_optimizer(cur_opt)
-        else:
-            cur_lora = BatchedTTTLoRA(bsz, base_model, lora_rank).to(device)
-            cur_opt = _build_ttt_optimizer(
-                cur_lora,
-                config.eval.ttt_optimizer,
-                config.eval.ttt_lora_lr,
-                (config.train.beta1, config.train.beta2),
-                config.eval.ttt_weight_decay,
-                grouped_lr=config.eval.ttt_grouped_lr,
-                head_lr_scale=config.eval.ttt_head_lr_scale,
-                q_lr_scale=config.eval.ttt_q_lr_scale,
-                v_lr_scale=config.eval.ttt_v_lr_scale,
-                sgd_momentum=config.eval.ttt_sgd_momentum,
-            )
-
-        polyak_decay = config.eval.ttt_polyak_decay
-        polyak_state: list[Tensor] | None = None
-        if polyak_decay > 0:
-            polyak_state = [p.data.clone() for p in cur_lora.parameters()]
-
-        pred_lens = [doc_len - 1 for _, doc_len in batch]
-        num_chunks = [(pl + chunk_size - 1) // chunk_size for pl in pred_lens]
-        max_nc = max(num_chunks)
-
-        for ci in range(max_nc):
-            chunk_stats = _compute_chunk_window(ci, (ci + 1) * chunk_size, ci + 1, chunk_size, eval_seq_len)
-            context_size = chunk_stats[1]
-
-            active = [ci < nc for nc in num_chunks]
-            needs_train = any(ci < nc - 1 for nc in num_chunks)
-
-            x = torch.zeros(bsz, context_size, dtype=torch.int64, device=device)
-            y = torch.zeros(bsz, context_size, dtype=torch.int64, device=device)
-            doc_info: list[tuple[int, int]] = []
-            for b in range(bsz):
-                if not active[b]:
-                    doc_info.append((0, 0))
-                    continue
-                ds, dl = batch[b]
-                ws, wl, co, cl = _compute_chunk_window(ci, pred_lens[b], num_chunks[b], chunk_size, eval_seq_len)
-                chunk = val_tokens[ds + ws : ds + ws + wl + 1]
-                toks = chunk.to(dtype=torch.int64, device=device)
-                x[b, :wl] = toks[:-1]
-                y[b, :wl] = toks[1:]
-                doc_info.append((co, cl))
-
-            # Swap in Polyak-averaged weights for scoring (if available)
-            _polyak_saved: list[Tensor] | None = None
-            if polyak_state is not None and ci > 0:
-                _polyak_saved = [p.data.clone() for p in cur_lora.parameters()]
-                with torch.no_grad():
-                    for p, avg in zip(cur_lora.parameters(), polyak_state):
-                        p.data.copy_(avg)
-
-            if needs_train:
-                with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                    ptl = base_model(x, y, lora=cur_lora, temperature=config.eval.ttt_temperature)
-            else:
-                with torch.no_grad(), torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                    ptl = base_model(x, y, lora=cur_lora, temperature=config.eval.ttt_temperature)
-
-            with torch.no_grad():
-                for b in range(bsz):
-                    if not active[b]:
-                        continue
-                    co, cl = doc_info[b]
-                    _accumulate_bpb(ptl, x, y, b, co, cl, luts, loss_sum, byte_sum, token_count)
-
-            # Restore training weights before gradient step
-            if _polyak_saved is not None:
-                with torch.no_grad():
-                    for p, s in zip(cur_lora.parameters(), _polyak_saved):
-                        p.data.copy_(s)
-
-            if needs_train:
-                schedule_scale = _ttt_schedule_scale(
-                    config.eval.ttt_lr_schedule,
-                    ci,
-                    max_nc,
-                    config.eval.ttt_cosine_min_lr_scale,
-                )
-                _apply_ttt_lr_schedule(cur_opt, schedule_scale)
-                mask = torch.tensor([float(ci < num_chunks[b] - 1) for b in range(bsz)], device=device)
-                for epoch_idx in range(config.eval.ttt_epochs):
-                    ptl_train = ptl
-                    if epoch_idx > 0:
-                        with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                            ptl_train = base_model(x, y, lora=cur_lora, temperature=config.eval.ttt_temperature)
-                    per_doc = ptl_train[:, chunk_stats[2] : chunk_stats[2] + chunk_size].mean(dim=-1)
-                    cur_opt.zero_grad()
-                    (per_doc * mask).sum().backward()
-                    if config.eval.ttt_grad_clip_norm > 0:
-                        torch.nn.utils.clip_grad_norm_(cur_lora.parameters(), config.eval.ttt_grad_clip_norm)
-                    cur_opt.step()
-                # Update Polyak running average after all TTT epochs
-                if polyak_state is not None:
-                    with torch.no_grad():
-                        for p, avg in zip(cur_lora.parameters(), polyak_state):
-                            avg.mul_(polyak_decay).add_(p.data, alpha=1.0 - polyak_decay)
-
-    for p in base_model.parameters():
-        p.requires_grad_(True)
-
-    if dist.is_available() and dist.is_initialized():
-        dist.all_reduce(loss_sum, op=dist.ReduceOp.SUM)
-        dist.all_reduce(byte_sum, op=dist.ReduceOp.SUM)
-        dist.all_reduce(token_count, op=dist.ReduceOp.SUM)
-
-    val_loss = float(loss_sum.item() / token_count.item())
-    val_bpb = float((loss_sum.item() / math.log(2.0)) / byte_sum.item())
-    return EvalResult(
-        val_loss=val_loss,
-        val_bpb=val_bpb,
-        eval_ms=1000.0 * (time.perf_counter() - start),
-        eval_seq_len=eval_seq_len,
-    )
-
-
-# ---------------------------------------------------------------------------
-# N-GRAM EVAL CACHE (Vectorized)
-# ---------------------------------------------------------------------------
-
-_NGRAM_PRIMES = np.array([36313, 27191, 51647, 81929, 131071, 174763, 233017, 283721, 347237], dtype=np.uint64)
-
-
-def _batch_hash_ctx(tokens_np: np.ndarray, positions: np.ndarray, n: int, bucket_mask: int) -> np.ndarray:
-    """Vectorized context hash for all positions at once using XOR-of-products."""
-    h = np.zeros(len(positions), dtype=np.uint64)
-    for k in range(n - 1):
-        idx = positions - (n - 1) + k
-        idx = np.clip(idx, 0, len(tokens_np) - 1)
-        h ^= tokens_np[idx].astype(np.uint64) * _NGRAM_PRIMES[k]
-    return h & np.uint64(bucket_mask)
-
-
-def _batch_hash_full(tokens_np: np.ndarray, positions: np.ndarray, targets: np.ndarray, n: int, bucket_mask: int) -> np.ndarray:
-    """Vectorized context+target hash for all positions at once."""
-    h = np.zeros(len(positions), dtype=np.uint64)
-    for k in range(n - 1):
-        idx = positions - (n - 1) + k
-        idx = np.clip(idx, 0, len(tokens_np) - 1)
-        h ^= tokens_np[idx].astype(np.uint64) * _NGRAM_PRIMES[k]
-    h ^= targets.astype(np.uint64) * _NGRAM_PRIMES[min(n - 1, len(_NGRAM_PRIMES) - 1)]
-    return h & np.uint64(bucket_mask)
-
-
-class NgramEvalCache:
-    """Backward-looking N-gram frequency cache for eval-time score improvement.
-
-    Legal under competition rules: only uses already-scored tokens.
-    Updates happen AFTER scoring each segment. All operations are vectorized.
-    """
-
-    def __init__(self, max_order: int = 7, min_order: int = 2, num_buckets: int = 4194304, min_count: int = 2):
-        if num_buckets <= 0 or (num_buckets & (num_buckets - 1)) != 0:
-            raise ValueError("num_buckets must be a positive power of two")
-        self.max_order = max_order
-        self.min_order = min_order
-        self.num_buckets = num_buckets
-        self.bucket_mask = num_buckets - 1  # power-of-2 masking
-        self.min_count = min_count
-        self.ctx_tables: list[np.ndarray] = [np.zeros(num_buckets, dtype=np.int32) for _ in range(max_order + 1)]
-        self.full_tables: list[np.ndarray] = [np.zeros(num_buckets, dtype=np.int32) for _ in range(max_order + 1)]
-
-    def batch_lookup(self, tokens_np: np.ndarray, positions: np.ndarray, targets: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Vectorized multi-order backoff lookup for all positions at once.
-
-        `positions` are target-token indices in the raw token stream, so `targets[i] == tokens_np[positions[i]]`.
-        Returns (ngram_probs, matched_mask, matched_orders) arrays of shape (len(positions),).
-        """
-        n_pos = len(positions)
-        ngram_p = np.zeros(n_pos, dtype=np.float64)
-        matched = np.zeros(n_pos, dtype=bool)
-        matched_orders = np.zeros(n_pos, dtype=np.int32)
-
-        for n in range(self.max_order, self.min_order - 1, -1):
-            eligible = (~matched) & (positions >= n - 1)
-            if not eligible.any():
-                continue
-            elig_pos = positions[eligible]
-            elig_tgt = targets[eligible]
-            ctx_keys = _batch_hash_ctx(tokens_np, elig_pos, n, self.bucket_mask).astype(np.int64)
-            ctx_counts = self.ctx_tables[n][ctx_keys]
-            has_data = ctx_counts >= self.min_count
-            if not has_data.any():
-                continue
-            full_keys = _batch_hash_full(tokens_np, elig_pos[has_data], elig_tgt[has_data], n, self.bucket_mask).astype(np.int64)
-            full_counts = self.full_tables[n][full_keys]
-            capped_full = np.minimum(full_counts, ctx_counts[has_data])
-            probs = capped_full.astype(np.float64) / np.maximum(ctx_counts[has_data].astype(np.float64), 1.0)
-            elig_indices = np.where(eligible)[0]
-            data_indices = elig_indices[has_data]
-            ngram_p[data_indices] = probs
-            matched[data_indices] = True
-            matched_orders[data_indices] = n
-
-        return ngram_p, matched, matched_orders
-
-    def update_batch(self, tokens_np: np.ndarray, start_pos: int, end_pos: int) -> None:
-        """Vectorized cache update for target-token indices in [start_pos, end_pos)."""
-        if end_pos <= start_pos:
-            return
-        positions = np.arange(start_pos, end_pos, dtype=np.int64)
-        targets = tokens_np[positions].astype(np.int64)
-        for n in range(self.min_order, self.max_order + 1):
-            valid = positions >= n - 1
-            if not valid.any():
-                continue
-            v_pos = positions[valid]
-            v_tgt = targets[valid]
-            ctx_keys = _batch_hash_ctx(tokens_np, v_pos, n, self.bucket_mask).astype(np.int64)
-            full_keys = _batch_hash_full(tokens_np, v_pos, v_tgt, n, self.bucket_mask).astype(np.int64)
-            self.ctx_tables[n] += np.bincount(ctx_keys, minlength=self.num_buckets).astype(np.int32)
-            self.full_tables[n] += np.bincount(full_keys, minlength=self.num_buckets).astype(np.int32)
 
 
 def _build_sliding_segments(total_tokens: int, seq_len: int, stride: int) -> list[tuple[int, int, int, int, int, int]]:
@@ -2164,138 +1188,6 @@ def _build_sliding_segments(total_tokens: int, seq_len: int, stride: int) -> lis
             f"Sliding segments ended at {segments[-1][5]}, expected {total_tokens + 1}"
         )
     return segments
-
-
-def eval_ngram(
-    config: ExperimentConfig,
-    model: nn.Module,
-    rank: int,
-    world_size: int,
-    device: torch.device,
-    val_tokens: Tensor,
-    luts: tuple[Tensor, Tensor, Tensor],
-    *,
-    eval_seq_len: int | None = None,
-) -> EvalResult:
-    """Evaluate with vectorized N-gram cache interpolation. Score-first: cache updated AFTER scoring."""
-    seq_len = eval_seq_len or config.eval.eval_seq_len or config.train.train_seq_len
-    stride = config.eval.sliding_stride
-    total_tokens = val_tokens.numel() - 1
-    tokens_np = val_tokens.numpy().astype(np.int64)
-
-    cache = NgramEvalCache(
-        max_order=config.eval.ngram_eval_max_order,
-        min_order=config.eval.ngram_eval_min_order,
-        num_buckets=config.eval.ngram_eval_buckets,
-        min_count=config.eval.ngram_eval_min_count,
-    )
-    adaptive = config.eval.ngram_eval_adaptive
-    alpha_min = config.eval.ngram_eval_alpha_min
-    alpha_max = config.eval.ngram_eval_alpha_max
-    entropy_center = config.eval.ngram_eval_entropy_center
-    entropy_scale = config.eval.ngram_eval_entropy_scale
-    chunk_tokens = config.eval.ngram_eval_chunk_tokens
-    order_mults = np.array(config.eval.ngram_eval_order_mults, dtype=np.float64) if config.eval.ngram_eval_order_mults else None
-
-    loss_sum = torch.zeros((), device=device, dtype=torch.float64)
-    byte_sum = torch.zeros((), device=device, dtype=torch.float64)
-    token_count = torch.zeros((), device=device, dtype=torch.float64)
-
-    model.eval()
-    start = time.perf_counter()
-    segments = _build_sliding_segments(total_tokens, seq_len, stride)
-    seg_idx = 0
-
-    with torch.inference_mode():
-        for chunk_start in range(1, total_tokens + 1, chunk_tokens):
-            chunk_end = min(chunk_start + chunk_tokens, total_tokens + 1)
-            chunk_segments: list[tuple[int, int, int, int, int, int]] = []
-            while seg_idx < len(segments) and segments[seg_idx][4] < chunk_end:
-                seg = segments[seg_idx]
-                if seg[4] < chunk_start or seg[5] > chunk_end:
-                    raise ValueError(
-                        "NGRAM_EVAL_CHUNK_TOKENS does not align with the sliding scorer's target segments"
-                    )
-                chunk_segments.append(seg)
-                seg_idx += 1
-            rank_segments = chunk_segments[rank::world_size]
-
-            for batch_idx in range(0, len(rank_segments), config.eval.eval_batch_seqs):
-                batch_segments = rank_segments[batch_idx: batch_idx + config.eval.eval_batch_seqs]
-                batch_size = len(batch_segments)
-                x_batch = torch.zeros(batch_size, seq_len, dtype=torch.int64, device=device)
-                y_batch = torch.zeros(batch_size, seq_len, dtype=torch.int64, device=device)
-                for row_idx, (window_start, valid_len, _, _, _, _) in enumerate(batch_segments):
-                    end = min(window_start + seq_len, total_tokens)
-                    chunk = val_tokens[window_start: end + 1].to(device=device, dtype=torch.int64)
-                    x_batch[row_idx, :valid_len] = chunk[:-1]
-                    y_batch[row_idx, :valid_len] = chunk[1:]
-
-                with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=device.type == "cuda"):
-                    logits = model.forward_logits(x_batch)
-
-                for row_idx, (_, _, local_score_start, local_score_end, target_start, target_end) in enumerate(batch_segments):
-                    seg_len = target_end - target_start
-                    row_logits = logits[row_idx, local_score_start:local_score_end].float()
-                    row_targets = y_batch[row_idx, local_score_start:local_score_end]
-
-                    model_probs_full = torch.softmax(row_logits, dim=-1)
-                    target_indices = row_targets.unsqueeze(-1)
-                    seg_model_p = torch.gather(model_probs_full, 1, target_indices).squeeze(-1)
-                    seg_model_p = seg_model_p.clamp(min=1e-10).cpu().numpy().astype(np.float64)
-
-                    if adaptive:
-                        log_probs_full = torch.log_softmax(row_logits, dim=-1)
-                        seg_entropy = -(model_probs_full * log_probs_full).sum(dim=-1).cpu().numpy()
-
-                    global_positions = np.arange(target_start, target_end, dtype=np.int64)
-                    seg_targets_np = row_targets.cpu().numpy().astype(np.int64)
-                    ngram_p, ng_matched, ng_orders = cache.batch_lookup(tokens_np, global_positions, seg_targets_np)
-
-                    final_p = seg_model_p.copy()
-                    if ng_matched.any():
-                        if adaptive:
-                            matched_ords = ng_orders[ng_matched].astype(np.float64)
-                            centers = entropy_center - 0.25 * (matched_ords - cache.min_order)
-                            sig = 1.0 / (1.0 + np.exp(-entropy_scale * (seg_entropy[ng_matched] - centers)))
-                            alpha = alpha_min + (alpha_max - alpha_min) * sig
-                        else:
-                            alpha = (alpha_min + alpha_max) / 2.0
-                        if order_mults is not None:
-                            mult_indices = ng_orders[ng_matched] - cache.min_order
-                            mult_indices = np.clip(mult_indices, 0, len(order_mults) - 1)
-                            alpha = alpha * order_mults[mult_indices]
-                        alpha = np.clip(alpha, 0.0, 0.95)
-                        final_p[ng_matched] = (1.0 - alpha) * seg_model_p[ng_matched] + alpha * ngram_p[ng_matched]
-                        final_p = np.maximum(final_p, 1e-10)
-
-                    loss_sum += float((-np.log(final_p)).sum())
-                    scored_x = x_batch[row_idx, local_score_start:local_score_end].reshape(-1)
-                    scored_y = y_batch[row_idx, local_score_start:local_score_end].reshape(-1)
-                    tok_bytes = _score_token_bytes(scored_x, scored_y, luts)
-                    byte_sum += tok_bytes.to(torch.float64).sum()
-                    token_count += seg_len
-
-            cache.update_batch(tokens_np, chunk_start, chunk_end)
-
-    if seg_idx != len(segments):
-        raise ValueError(f"Processed {seg_idx} N-gram segments, expected {len(segments)}")
-
-    # Multi-GPU: reduce across ranks
-    if dist.is_available() and dist.is_initialized():
-        dist.all_reduce(loss_sum, op=dist.ReduceOp.SUM)
-        dist.all_reduce(byte_sum, op=dist.ReduceOp.SUM)
-        dist.all_reduce(token_count, op=dist.ReduceOp.SUM)
-
-    val_loss = float(loss_sum.item() / token_count.item())
-    val_bpb = float((loss_sum.item() / math.log(2.0)) / byte_sum.item())
-    return EvalResult(
-        val_loss=val_loss,
-        val_bpb=val_bpb,
-        eval_ms=1000.0 * (time.perf_counter() - start),
-        stride=stride,
-        eval_seq_len=seq_len,
-    )
 
 
 def eval_standard(
@@ -2422,39 +1314,6 @@ def eval_sliding(
     )
 
 
-def eval_doc_isolated(
-    config: ExperimentConfig,
-    model: nn.Module,
-    device: torch.device,
-    val_tokens: Tensor,
-    luts: tuple[Tensor, Tensor, Tensor],
-    *,
-    bos_id: int,
-) -> EvalResult:
-    spans = _document_spans(val_tokens, bos_id)
-    total_loss_nats = 0.0
-    total_tokens = 0.0
-    total_bytes = 0.0
-    start = time.perf_counter()
-    for doc_start, doc_end in spans:
-        doc_tokens = val_tokens[doc_start : doc_end + 1]
-        doc_result = eval_sliding(config, model, device, doc_tokens, luts)
-        total_loss_nats += doc_result.val_loss * (doc_tokens.numel() - 1)
-        total_tokens += doc_tokens.numel() - 1
-        total_bytes += (doc_result.val_loss / math.log(2.0)) / doc_result.val_bpb * (doc_tokens.numel() - 1)
-    val_loss = total_loss_nats / max(total_tokens, 1.0)
-    bits_per_token = val_loss / math.log(2.0)
-    tokens_per_byte = total_tokens / max(total_bytes, 1.0)
-    return EvalResult(
-        val_loss=float(val_loss),
-        val_bpb=float(bits_per_token * tokens_per_byte),
-        eval_ms=1000.0 * (time.perf_counter() - start),
-        stride=config.eval.sliding_stride,
-        eval_seq_len=config.eval.eval_seq_len,
-        doc_isolated=True,
-    )
-
-
 def classify_tensor(name: str) -> tuple[str, str]:
     if name.startswith("tok_emb"):
         return "lexical", "embedding"
@@ -2538,216 +1397,6 @@ def _quantize_int6_per_row(tensor: Tensor, clip_percentiles: tuple[float, ...]) 
     return quant.contiguous(), scale, {"clip_histogram": {"1.000000": 1}}
 
 
-def _find_best_row_scales(
-    tensor: Tensor,
-    *,
-    clip_range: int,
-    percentiles: tuple[float, ...],
-) -> tuple[Tensor, dict[str, int]]:
-    t32 = tensor.float()
-    if t32.ndim != 2:
-        amax = t32.abs().max().item() if t32.numel() else 0.0
-        scale = torch.tensor(amax / clip_range if amax > 0 else 1.0, dtype=torch.float16)
-        return scale, {"1.000000": 1}
-
-    best_scale = (t32.abs().amax(dim=1) / clip_range).clamp_min(1.0 / clip_range)
-    best_err = torch.full((t32.shape[0],), float("inf"), dtype=torch.float32)
-    best_choice = torch.full((t32.shape[0],), len(percentiles) - 1, dtype=torch.int64)
-    for idx, percentile in enumerate(percentiles):
-        if percentile < 1.0:
-            row_clip = torch.quantile(t32.abs(), percentile, dim=1)
-        else:
-            row_clip = t32.abs().amax(dim=1)
-        scale = (row_clip / clip_range).clamp_min(1.0 / clip_range)
-        quant = torch.clamp(torch.round(t32 / scale[:, None]), -clip_range, clip_range)
-        recon = quant * scale[:, None]
-        err = (t32 - recon).pow(2).mean(dim=1)
-        improved = err < best_err
-        best_scale[improved] = scale[improved]
-        best_err[improved] = err[improved]
-        best_choice[improved] = idx
-
-    histogram: dict[str, int] = {}
-    for idx, percentile in enumerate(percentiles):
-        count = int((best_choice == idx).sum().item())
-        if count > 0:
-            histogram[f"{percentile:.6f}"] = count
-    return best_scale.to(torch.float16).contiguous(), histogram
-
-
-def gptq_calibrate(
-    model: nn.Module,
-    train_pattern: str,
-    device: torch.device,
-    *,
-    n_samples: int = 256,
-    seq_len: int = 2048,
-    batch_tokens: int | None = None,
-    rank: int = 0,
-    world_size: int = 1,
-) -> dict[str, Tensor]:
-    """Collect Hessian H = X^T X for each CastedLinear layer using training data."""
-    hessians: dict[str, Tensor] = {}
-    n_seen: dict[str, int] = {}
-    hooks: list[Any] = []
-    modules: list[tuple[str, nn.Module]] = [
-        (name, module)
-        for name, module in model.named_modules()
-        if isinstance(module, CastedLinear) and getattr(module, "weight", None) is not None and module.weight.ndim == 2
-    ]
-    calib_device = device if device.type == "cuda" else torch.device("cpu")
-    for name, module in modules:
-        cols = int(module.weight.shape[1])
-        hessians[name] = torch.zeros((cols, cols), dtype=torch.float32, device=calib_device)
-        n_seen[name] = 0
-
-    def make_hook(name: str):
-        def hook_fn(module: nn.Module, inp: tuple, out: Any) -> None:
-            x = inp[0].detach().float()
-            if x.ndim == 3:
-                x = x.reshape(-1, x.shape[-1])
-            hessians[name].addmm_(x.t(), x)
-            n_seen[name] += x.shape[0]
-
-        return hook_fn
-
-    for name, module in modules:
-        hooks.append(module.register_forward_hook(make_hook(name)))
-
-    grad_accum_steps = max(1, 8 // max(world_size, 1))
-    loader: DistributedTokenLoader | None = None
-    stream: TokenStream | None = None
-    if batch_tokens is not None and batch_tokens > 0:
-        loader = DistributedTokenLoader(train_pattern, rank, world_size, device)
-    else:
-        stream = TokenStream(train_pattern)
-    model.eval()
-    autocast_enabled = device.type == "cuda"
-    with torch.inference_mode():
-        for _ in range(n_samples):
-            if loader is not None:
-                x, _ = loader.next_batch(batch_tokens, seq_len, grad_accum_steps)
-            else:
-                assert stream is not None
-                tokens = stream.take(seq_len + 1).to(device=device, dtype=torch.int64)
-                x = tokens[:-1].unsqueeze(0)
-            with torch.autocast(device_type="cuda", dtype=torch.bfloat16, enabled=autocast_enabled):
-                model.forward_logits(x)
-    for h in hooks:
-        h.remove()
-    for name in hessians:
-        hessians[name] /= max(n_seen[name], 1)
-        if hessians[name].device.type != "cpu":
-            hessians[name] = hessians[name].cpu()
-    return hessians
-
-
-def gptq_quantize_weight(
-    W: Tensor,
-    H: Tensor,
-    clip_range: int = 15,
-    block_size: int = 128,
-    percdamp: float = 0.01,
-    scale_percentiles: tuple[float, ...] = (0.9990, 0.9995, 0.9999, 0.99999, 1.0),
-) -> tuple[Tensor, Tensor, dict[str, Any]]:
-    """GPTQ: quantize weight W using Hessian H = X^T X for error compensation."""
-    W = W.float().clone()
-    rows, cols = W.shape
-    row_scale, clip_histogram = _find_best_row_scales(W, clip_range=clip_range, percentiles=scale_percentiles)
-    row_scale_f = row_scale.float()
-    H = H.float().clone()
-    dead = torch.diag(H) == 0
-    if dead.any():
-        H[dead, dead] = 1.0
-    damp = percdamp * H.diag().mean()
-    H.diagonal().add_(damp)
-    perm = torch.argsort(H.diag(), descending=True)
-    invperm = torch.argsort(perm)
-    W = W[:, perm]
-    if dead.any():
-        W[:, dead[perm]] = 0
-    H = H[perm][:, perm]
-    try:
-        Hinv = torch.cholesky_inverse(torch.linalg.cholesky(H))
-        Hinv = torch.linalg.cholesky(Hinv, upper=True)
-    except Exception:
-        quant, scale, quant_stats = _quantize_gptq_style_per_row(
-            W[:, invperm],
-            bits=6 if clip_range > 15 else 5,
-            refine_steps=1,
-            damp_percent=percdamp,
-            scale_percentiles=scale_percentiles,
-        )
-        quant_stats["quant_method"] = "gptq_fallback_per_row"
-        quant_stats["block_size"] = block_size
-        return quant, scale, quant_stats
-    Q = torch.zeros(rows, cols, dtype=torch.int8)
-    for i1 in range(0, cols, block_size):
-        i2 = min(i1 + block_size, cols)
-        W_block = W[:, i1:i2].clone()
-        Hinv_block = Hinv[i1:i2, i1:i2]
-        Err = torch.zeros_like(W_block)
-        for j in range(i2 - i1):
-            w_col = W_block[:, j]
-            d = Hinv_block[j, j].clamp_min(1e-8)
-            q_col = torch.clamp(torch.round(w_col / row_scale_f), -clip_range, clip_range)
-            deq_col = q_col * row_scale_f
-            Q[:, i1 + j] = q_col.to(torch.int8)
-            err = (w_col - deq_col) / d
-            Err[:, j] = err
-            W_block[:, j:] -= err.unsqueeze(1) * Hinv_block[j, j:].unsqueeze(0)
-        if i2 < cols:
-            W[:, i2:] -= Err @ Hinv[i1:i2, i2:]
-    Q = Q[:, invperm]
-    return Q.contiguous(), row_scale.contiguous(), {
-        "quant_method": "hessian_gptq",
-        "block_size": block_size,
-        "percdamp": percdamp,
-        "actorder": "descending_diag",
-        "clip_histogram": clip_histogram,
-    }
-
-
-def _quantize_gptq_style_per_row(
-    tensor: Tensor,
-    *,
-    bits: int,
-    refine_steps: int,
-    damp_percent: float,
-    scale_percentiles: tuple[float, ...] = (0.9990, 0.9995, 0.9999, 0.99999, 1.0),
-) -> tuple[Tensor, Tensor, dict[str, Any]]:
-    t32 = tensor.float()
-    qmin, qmax = _quant_bounds(bits)
-    if t32.ndim != 2:
-        amax = t32.abs().max().item()
-        scale = torch.tensor(amax / qmax if amax > 0 else 1.0, dtype=torch.float16)
-        quant = torch.clamp(torch.round(t32 / scale.float()), qmin, qmax).to(torch.int8)
-        return quant.contiguous(), scale, {"quant_bits": bits, "refine_steps": refine_steps}
-
-    quant_rows: list[Tensor] = []
-    scale_rows: list[Tensor] = []
-    best_scales, clip_histogram = _find_best_row_scales(t32, clip_range=qmax, percentiles=scale_percentiles)
-    for row, initial_scale in zip(t32, best_scales.float(), strict=True):
-        scale = initial_scale
-        q = torch.zeros_like(row)
-        for _ in range(max(refine_steps, 1)):
-            q = torch.clamp(torch.round(row / scale), qmin, qmax)
-            denom = q.float().square().sum()
-            damp = max(float(row.numel()), 1.0) * damp_percent
-            denom = denom + damp
-            scale = (row * q.float()).sum().abs().div(denom).clamp_min(1.0 / qmax)
-        quant_rows.append(q.to(torch.int8))
-        scale_rows.append(scale.to(torch.float16).reshape(1))
-    quant = torch.stack(quant_rows).contiguous()
-    scale = torch.cat(scale_rows).contiguous()
-    return quant, scale, {
-        "quant_bits": bits,
-        "refine_steps": refine_steps,
-        "damp_percent": damp_percent,
-        "clip_histogram": clip_histogram,
-    }
-
-
 def _reconstruct_tensor(storage: str, quant: Tensor | None, scale: Tensor | None, passthrough: Tensor | None, dtype: torch.dtype) -> Tensor:
     if storage.startswith("passthrough"):
         if passthrough is None:
@@ -2780,7 +1429,6 @@ def _merge_grouped_payload(grouped_payload: dict[str, dict[str, Tensor]]) -> dic
 def quantize_for_export(
     state_dict: dict[str, Tensor],
     config: ExportConfig,
-    hessians: dict[str, Tensor] | None = None,
 ) -> tuple[dict[str, dict[str, Tensor]], dict[str, Any], dict[str, Any]]:
     grouped_payload: dict[str, dict[str, Tensor]] = defaultdict(dict)
     tensor_manifest: dict[str, dict[str, Any]] = {}
@@ -2790,19 +1438,7 @@ def quantize_for_export(
         "source_bytes": 0,
         "stored_bytes": 0,
         "tensor_stats": {},
-        "gptq_layers": 0,
-        "naive_layers": 0,
-        "mixed_precision_params": {"int5": 0, "int6": 0},
     }
-    upper_block_indices = [
-        int(name.split(".")[1])
-        for name in state_dict
-        if name.startswith("upper_blocks.") and len(name.split(".")) > 2 and name.split(".")[1].isdigit()
-    ]
-    upper_int6_start = None
-    if upper_block_indices and config.gptq_int6_last_n > 0:
-        max_block_index = max(upper_block_indices)
-        upper_int6_start = max(max_block_index - config.gptq_int6_last_n + 1, 0)
 
     for name, tensor in state_dict.items():
         tensor_cpu = tensor.detach().cpu().contiguous()
@@ -2831,58 +1467,6 @@ def quantize_for_export(
         elif tensor_class in config.int6_tensor_classes and config.export_quantizer == "rowclip_int6":
             quant, scale, quant_stats = _quantize_int6_per_row(tensor_cpu, config.int6_clip_percentiles)
             storage = "int6_per_row"
-        elif tensor_class in config.int6_tensor_classes and config.export_quantizer == "full_gptq_int6":
-            module_name = name.rsplit(".weight", 1)[0] if name.endswith(".weight") else name
-            H = hessians.get(module_name) if hessians else None
-            if H is not None and tensor_cpu.ndim == 2:
-                quant, scale, quant_stats = gptq_quantize_weight(
-                    tensor_cpu,
-                    H,
-                    clip_range=31,
-                    block_size=config.gptq_block_size,
-                    percdamp=config.gptq_damp_percent,
-                    scale_percentiles=config.gptq_scale_percentiles,
-                )
-                stats["gptq_layers"] += 1
-            else:
-                quant, scale, quant_stats = _quantize_gptq_style_per_row(
-                    tensor_cpu,
-                    bits=6,
-                    refine_steps=config.gptq_refine_steps,
-                    damp_percent=config.gptq_damp_percent,
-                    scale_percentiles=config.gptq_scale_percentiles,
-                )
-                stats["naive_layers"] += 1
-            storage = "gptq_int6_per_row"
-        elif tensor_class in config.int6_tensor_classes and config.export_quantizer == "full_gptq_int5":
-            clip_range = 15
-            storage = "gptq_int5_per_row"
-            if upper_int6_start is not None and name.startswith("upper_blocks."):
-                block_index = int(name.split(".")[1])
-                if block_index >= upper_int6_start:
-                    clip_range = 31
-                    storage = "gptq_int6_per_row"
-            module_name = name.rsplit(".weight", 1)[0] if name.endswith(".weight") else name
-            H = hessians.get(module_name) if hessians else None
-            if H is not None and tensor_cpu.ndim == 2:
-                quant, scale, quant_stats = gptq_quantize_weight(
-                    tensor_cpu,
-                    H,
-                    clip_range=clip_range,
-                    block_size=config.gptq_block_size,
-                    percdamp=config.gptq_damp_percent,
-                    scale_percentiles=config.gptq_scale_percentiles,
-                )
-                stats["gptq_layers"] += 1
-            else:
-                quant, scale, quant_stats = _quantize_gptq_style_per_row(
-                    tensor_cpu,
-                    bits=6 if clip_range > 15 else 5,
-                    refine_steps=config.gptq_refine_steps,
-                    damp_percent=config.gptq_damp_percent,
-                    scale_percentiles=config.gptq_scale_percentiles,
-                )
-                stats["naive_layers"] += 1
         else:
             quant, scale, quant_stats = _quantize_int8_per_row(tensor_cpu, config.int8_clip_percentile)
             storage = "int8_per_row"
@@ -2895,10 +1479,6 @@ def quantize_for_export(
             grouped_payload[subsystem][name + ".q"] = quant
             grouped_payload[subsystem][name + ".scale"] = scale
             stored_bytes += tensor_nbytes(quant) + tensor_nbytes(scale)
-            if storage == "gptq_int5_per_row":
-                stats["mixed_precision_params"]["int5"] += int(quant.numel())
-            elif storage in {"gptq_int6_per_row", "int6_per_row"}:
-                stats["mixed_precision_params"]["int6"] += int(quant.numel())
 
         recon = _reconstruct_tensor(storage, quant, scale, passthrough, tensor_cpu.dtype)
         if tensor_cpu.numel() == 0:
@@ -2939,161 +1519,6 @@ def _compress_subsystem(subsystem: str, tensors: dict[str, Tensor], config: Expo
     return subsystem, len(compressed)
 
 
-def _collect_selective_pruning_rows(
-    grouped_payload: dict[str, dict[str, Tensor]],
-    metadata: dict[str, Any],
-    config: ExportConfig,
-) -> tuple[list[tuple[float, str, str, int, int]], int]:
-    manifest = metadata.get("tensor_manifest", {})
-    allowed_storage = set(config.selective_pruning_storage)
-    candidates: list[tuple[float, str, str, int, int]] = []
-    total_prunable = 0
-    for base_name, storage in manifest.items():
-        if storage not in allowed_storage:
-            continue
-        subsystem, tensor_class = classify_tensor(base_name)
-        if subsystem == "other" or tensor_class == "other":
-            continue
-        quant_key = base_name + ".q"
-        scale_key = base_name + ".scale"
-        if subsystem not in grouped_payload or quant_key not in grouped_payload[subsystem] or scale_key not in grouped_payload[subsystem]:
-            continue
-        quant = grouped_payload[subsystem][quant_key]
-        scale = grouped_payload[subsystem][scale_key]
-        if quant.ndim != 2 or scale.ndim != 1 or scale.numel() != quant.shape[0]:
-            continue
-        pm_one = quant.abs() == 1
-        counts = pm_one.sum(dim=1)
-        for row_idx in (counts > 0).nonzero(as_tuple=False).flatten().tolist():
-            count = int(counts[row_idx].item())
-            total_prunable += count
-            score = float(scale[row_idx].float().item()) ** 2
-            candidates.append((score, subsystem, quant_key, row_idx, count))
-    candidates.sort(key=lambda item: item[0])
-    return candidates, total_prunable
-
-
-def _refresh_subsystem_projection(
-    grouped_payload: dict[str, dict[str, Tensor]],
-    compressed_bytes_by_subsystem: dict[str, int],
-    config: ExportConfig,
-    subsystems: set[str],
-) -> None:
-    for subsystem in sorted(subsystems):
-        _, nbytes = _compress_subsystem(subsystem, grouped_payload[subsystem], config)
-        compressed_bytes_by_subsystem[subsystem] = nbytes
-
-
-def _apply_selective_pruning(
-    grouped_payload: dict[str, dict[str, Tensor]],
-    metadata: dict[str, Any],
-    config: ExportConfig,
-    compressed_bytes_by_subsystem: dict[str, int],
-    projected_limit: int,
-) -> dict[str, Any] | None:
-    if not config.selective_pruning_enabled:
-        return None
-    candidates, total_prunable = _collect_selective_pruning_rows(grouped_payload, metadata, config)
-    if total_prunable <= 0:
-        return None
-
-    max_prunable = max(int(total_prunable * config.selective_pruning_max_fraction), 0)
-    if max_prunable <= 0:
-        return None
-
-    def flush_pending_batch(
-        pending_backups: list[tuple[Tensor, int, Tensor]],
-        pending_subsystems: set[str],
-        pending_rows: int,
-        pending_values: int,
-        last_projected_bytes: int,
-    ) -> tuple[int, int, int, bool]:
-        if not pending_backups:
-            return last_projected_bytes, 0, 0, False
-        _refresh_subsystem_projection(grouped_payload, compressed_bytes_by_subsystem, config, pending_subsystems)
-        current_projected = int(sum(compressed_bytes_by_subsystem.values()))
-        if current_projected < last_projected_bytes:
-            return current_projected, pending_rows, pending_values, True
-        for quant, row_idx, backup in pending_backups:
-            quant[row_idx].copy_(backup)
-        _refresh_subsystem_projection(grouped_payload, compressed_bytes_by_subsystem, config, pending_subsystems)
-        return int(sum(compressed_bytes_by_subsystem.values())), 0, 0, False
-
-    initial_projected = int(sum(compressed_bytes_by_subsystem.values()))
-    pruned_rows = 0
-    pruned_values = 0
-    last_projected = initial_projected
-    stagnant_batches = 0
-    pending_backups: list[tuple[Tensor, int, Tensor]] = []
-    pending_subsystems: set[str] = set()
-    pending_rows = 0
-    pending_values = 0
-
-    for _, subsystem, quant_key, row_idx, _ in candidates:
-        if pruned_values >= max_prunable:
-            break
-        quant = grouped_payload[subsystem][quant_key]
-        row = quant[row_idx]
-        mask = row.abs() == 1
-        count = int(mask.sum().item())
-        if count <= 0:
-            continue
-        pending_backups.append((quant, row_idx, row.clone()))
-        row[mask] = 0
-        pending_rows += 1
-        pending_values += count
-        pending_subsystems.add(subsystem)
-
-        if pending_rows % config.selective_pruning_chunk_rows != 0:
-            continue
-
-        current_projected, committed_rows, committed_values, improved = flush_pending_batch(
-            pending_backups,
-            pending_subsystems,
-            pending_rows,
-            pending_values,
-            last_projected,
-        )
-        if improved:
-            stagnant_batches = 0
-            pruned_rows += committed_rows
-            pruned_values += committed_values
-        else:
-            stagnant_batches += 1
-        last_projected = current_projected
-        pending_backups.clear()
-        pending_subsystems.clear()
-        pending_rows = 0
-        pending_values = 0
-        if current_projected <= projected_limit or stagnant_batches >= 2:
-            break
-
-    if pending_backups:
-        current_projected, committed_rows, committed_values, improved = flush_pending_batch(
-            pending_backups,
-            pending_subsystems,
-            pending_rows,
-            pending_values,
-            last_projected,
-        )
-        if improved:
-            pruned_rows += committed_rows
-            pruned_values += committed_values
-            last_projected = current_projected
-
-    final_projected = int(sum(compressed_bytes_by_subsystem.values()))
-    return {
-        "enabled": True,
-        "candidate_rows": len(candidates),
-        "total_prunable_values": total_prunable,
-        "max_prunable_values": max_prunable,
-        "pruned_rows": pruned_rows,
-        "pruned_values": pruned_values,
-        "initial_projected_artifact_bytes": initial_projected,
-        "final_projected_artifact_bytes": final_projected,
-    }
-
-
 def serialize_export_blob(
     grouped_payload: dict[str, dict[str, Tensor]],
     metadata: dict[str, Any],
@@ -3117,16 +1542,6 @@ def serialize_export_blob(
             compressed_bytes_by_subsystem[subsystem] = nbytes
     projected_artifact_bytes = int(sum(compressed_bytes_by_subsystem.values()))
     projected_limit = config.submission_cap_bytes - config.projected_size_margin_bytes
-    selective_pruning = None
-    if projected_artifact_bytes > projected_limit:
-        selective_pruning = _apply_selective_pruning(
-            grouped_payload,
-            metadata,
-            config,
-            compressed_bytes_by_subsystem,
-            projected_limit,
-        )
-        projected_artifact_bytes = int(sum(compressed_bytes_by_subsystem.values()))
     if config.fail_fast_projected_size and projected_artifact_bytes > projected_limit:
         raise ValueError(
             "Projected compressed model exceeds submission cap margin: "
@@ -3144,8 +1559,6 @@ def serialize_export_blob(
         "outer_metadata_bytes": 0,
         "sha256": hashlib.sha256(blob).hexdigest(),
     }
-    if selective_pruning is not None:
-        artifact_stats["selective_pruning"] = selective_pruning
     return blob, artifact_stats
 
 
@@ -3360,11 +1773,6 @@ def main() -> None:
             "QAT_MODE!=off with ENABLE_COMPILE=1 under DDP is currently unsupported. "
             "Use QAT_MODE=off for the record run, or rerun with ENABLE_COMPILE=0 to debug QAT safely."
         )
-    if config.eval.ttt_enabled and config.eval.ttt_chunk_size > config.eval.eval_seq_len:
-        raise RuntimeError(
-            "TTT_CHUNK_SIZE must be <= EVAL_SEQ_LEN in the current TTT implementation. "
-            "Use RUN_PROFILE=full_8gpu_600s, set TTT_ENABLED=0, or lower TTT_CHUNK_SIZE before launching."
-        )
     grad_accum_steps = 8 // world_size
     grad_scale = 1.0 / grad_accum_steps
     if not torch.cuda.is_available():
@@ -3392,7 +1800,6 @@ def main() -> None:
     )
     log0("=" * 100, console=False)
     log0(config.to_json(), console=False)
-    log0(f"model_preset:{config.model_preset} run_profile:{config.run_profile}")
 
     _seed_everything(config.train.seed)
     if config.train.enable_compile:
@@ -3418,16 +1825,6 @@ def main() -> None:
     log0(f"val_loader:shards pattern={config.data.val_glob} tokens:{val_tokens.numel() - 1}")
     if config.eval.val_max_seqs > 0:
         log0(f"val_loader:max_seqs:{config.eval.val_max_seqs}")
-
-    _ttt_precomputed: dict[str, Any] = {}
-    if config.eval.ttt_enabled:
-        import threading as _thr
-
-        def _prep_ttt() -> None:
-            _ttt_precomputed["docs"] = core_module._find_docs(val_tokens)
-
-        _thr.Thread(target=_prep_ttt, daemon=True).start()
-        log0("ttt_prep:started background doc segmentation")
 
     CastedLinear._qat_mode = config.train.qat_mode
     CastedLinear._qat_enabled = config.train.qat_enabled and config.train.qat_start_threshold <= 0
@@ -3494,8 +1891,7 @@ def main() -> None:
     )
     log0(
         f"activation_mode:{config.model.activation_mode} "
-        f"export_quantizer:{config.export.export_quantizer} "
-        f"ttt_optimizer:{config.eval.ttt_optimizer}"
+        f"export_quantizer:{config.export.export_quantizer}"
     )
     log0(
         f"muon:banking_enabled:{config.train.muon_banking_enabled} "
@@ -3510,14 +1906,7 @@ def main() -> None:
     )
     log0(f"seed:{config.train.seed}")
 
-    shard_order = None
-    if config.train.shard_order == "perplexity" and device.type == "cuda":
-        log0("shard_order:computing perplexity ranking...")
-        shard_order = core_module.rank_shards_by_perplexity(
-            config.data.train_glob, base_model, device, n_tokens=4096, seq_len=min(512, config.train.train_seq_len),
-        )
-        log0(f"shard_order:ranked {len(shard_order)} shards by perplexity")
-    train_loader = DistributedTokenLoader(config.data.train_glob, rank, world_size, device, file_order=shard_order)
+    train_loader = DistributedTokenLoader(config.data.train_glob, rank, world_size, device)
 
     def zero_grad_all() -> None:
         for optimizer in optimizers:
@@ -3551,27 +1940,18 @@ def main() -> None:
         zero_grad_all()
         if distributed:
             model.require_backward_grad_sync = True
-        train_loader = DistributedTokenLoader(config.data.train_glob, rank, world_size, device, file_order=shard_order)
+        train_loader = DistributedTokenLoader(config.data.train_glob, rank, world_size, device)
 
-    ema_state = {name: tensor.detach().float().clone() for name, tensor in base_model.state_dict().items()}
-    multi_ema_states = [
-        {name: tensor.detach().float().clone() for name, tensor in base_model.state_dict().items()}
-        for _ in config.train.multi_ema_decays
-    ]
-    swa_state: dict[str, Tensor] | None = None
-    swa_count = 0
     sample_probe_batch: torch.Tensor | None = None
     qat_runtime_blocked = False
     training_time_ms = 0.0
     stop_after_step: int | None = None
     phase_timings: dict[str, Any] = {
-        "diagnostic_eval_ms": 0.0,
         "quantize_ms": 0.0,
         "serialize_ms": 0.0,
         "roundtrip_eval_ms": 0.0,
         "sliding_eval_ms": 0.0,
         "skipped": {
-            "diagnostic_eval": bool(config.train.skip_diagnostic_eval),
             "export": bool(config.train.skip_export),
             "roundtrip_eval": bool(config.train.skip_export or config.train.skip_roundtrip_eval),
             "sliding_eval": bool(config.train.skip_export or config.train.skip_sliding_eval),
@@ -3647,17 +2027,8 @@ def main() -> None:
         for micro_step in range(grad_accum_steps):
             if distributed:
                 model.require_backward_grad_sync = micro_step == grad_accum_steps - 1
-            effective_batch_tokens = config.train.train_batch_tokens
-            if config.train.batch_warmup_steps > 0 and step < config.train.batch_warmup_steps:
-                warmup_frac = config.train.batch_warmup_start_fraction + (
-                    1.0 - config.train.batch_warmup_start_fraction
-                ) * step / config.train.batch_warmup_steps
-                effective_batch_tokens = max(
-                    int(config.train.train_batch_tokens * warmup_frac),
-                    config.train.train_seq_len * grad_accum_steps * world_size,
-                )
             x, y = train_loader.next_batch(
-                effective_batch_tokens,
+                config.train.train_batch_tokens,
                 config.train.train_seq_len,
                 grad_accum_steps,
             )
@@ -3683,38 +2054,8 @@ def main() -> None:
             optimizer.step()
         zero_grad_all()
 
-        if config.train.tanh_clip_scale > 0:
-            with torch.no_grad():
-                _s = config.train.tanh_clip_scale
-                for p in matrix_params:
-                    p.data.copy_(_s * torch.tanh(p.data / _s))
-
-        if config.train.ema_enabled:
-            with torch.no_grad():
-                effective_decay = config.train.ema_decay
-                if config.train.ema_warmup_style == "step_aware" and config.train.ema_warmup_steps > 0:
-                    ema_step = step + 1
-                    warmup_decay = ema_step / max(ema_step + config.train.ema_warmup_steps, 1)
-                    effective_decay = min(config.train.ema_decay, warmup_decay)
-                for name, tensor in base_model.state_dict().items():
-                    cpu_val = tensor.detach().float()
-                    ema_state[name].mul_(effective_decay).add_(cpu_val, alpha=1.0 - effective_decay)
-                    for ema_idx, extra_decay in enumerate(config.train.multi_ema_decays):
-                        ed = extra_decay
-                        if config.train.ema_warmup_style == "step_aware" and config.train.ema_warmup_steps > 0:
-                            ed = min(extra_decay, (step + 1) / max(step + 1 + config.train.ema_warmup_steps, 1))
-                        multi_ema_states[ema_idx][name].mul_(ed).add_(cpu_val, alpha=1.0 - ed)
         step += 1
         approx_training_time_ms = training_time_ms + 1000.0 * (time.perf_counter() - t0)
-        if config.train.swa_enabled and scale < config.train.swa_start_scale and step % config.train.swa_every == 0:
-            if swa_state is None:
-                swa_state = {name: tensor.detach().cpu().clone() for name, tensor in base_model.state_dict().items()}
-                swa_count = 1
-                log0(f"swa:start step:{step}")
-            else:
-                for name, tensor in base_model.state_dict().items():
-                    swa_state[name] += tensor.detach().cpu()
-                swa_count += 1
         should_log_train = (
             config.train.train_log_every > 0
             and (step <= 10 or step % config.train.train_log_every == 0 or stop_after_step is not None)
@@ -3740,86 +2081,7 @@ def main() -> None:
         f"reserved: {torch.cuda.max_memory_reserved() // 1024 // 1024} MiB"
     )
 
-    if config.train.ema_enabled:
-        candidates = [(config.train.ema_decay, ema_state)] + list(zip(config.train.multi_ema_decays, multi_ema_states))
-        best_bpb, best_decay, best_state = float("inf"), config.train.ema_decay, ema_state
-        if len(candidates) > 1:
-            small_val = val_tokens[: min(64 * config.eval.eval_seq_len + 1, val_tokens.numel())]
-            for decay, state in candidates:
-                base_model.load_state_dict(
-                    {n: t.to(dtype=base_model.state_dict()[n].dtype) for n, t in state.items()}, strict=True
-                )
-                r = eval_standard(
-                    config, model, rank, world_size, device, grad_accum_steps, small_val, luts,
-                    eval_seq_len=config.eval.eval_seq_len,
-                )
-                log0(f"multi_ema_candidate decay:{decay:.4f} val_bpb:{r.val_bpb:.4f}")
-                if r.val_bpb < best_bpb:
-                    best_bpb, best_decay, best_state = r.val_bpb, decay, state
-        log0(f"ema:applying best EMA (decay={best_decay:.4f} bpb={best_bpb:.4f})")
-        base_model.load_state_dict(
-            {n: t.to(dtype=base_model.state_dict()[n].dtype) for n, t in best_state.items()}, strict=True
-        )
-    elif config.train.swa_enabled and swa_state is not None and swa_count > 0:
-        log0(f"swa:applying checkpoints:{swa_count}")
-        avg_state = {name: tensor.div(swa_count).to(dtype=base_model.state_dict()[name].dtype) for name, tensor in swa_state.items()}
-        base_model.load_state_dict(avg_state, strict=True)
-
-    if config.train.save_post_train_checkpoint and master_process:
-        checkpoint_state = {name: tensor.detach().cpu() for name, tensor in base_model.artifact_state_dict().items()}
-        torch.save(checkpoint_state, config.train.post_train_checkpoint_name)
-        log0(
-            f"Saved post-train checkpoint: {config.train.post_train_checkpoint_name} "
-            f"({Path(config.train.post_train_checkpoint_name).stat().st_size} bytes)"
-        )
-
-    if config.train.skip_diagnostic_eval:
-        log0("DIAGNOSTIC post_average skipped")
-    else:
-        diag = _measure_phase_ms(
-            phase_timings,
-            "diagnostic_eval_ms",
-            lambda: eval_standard(
-                config,
-                model,
-                rank,
-                world_size,
-                device,
-                grad_accum_steps,
-                val_tokens,
-                luts,
-                eval_seq_len=config.eval.eval_seq_len,
-            ),
-        )
-        log0(
-            f"DIAGNOSTIC post_average val_loss:{diag.val_loss:.4f} val_bpb:{diag.val_bpb:.4f} "
-            f"eval_time:{diag.eval_ms:.0f}ms"
-        )
-
-    forced_skip_roundtrip = config.train.skip_export or config.train.skip_roundtrip_eval
-    forced_skip_sliding = config.train.skip_export or config.train.skip_sliding_eval or config.eval.ngram_eval_enabled
     state_dict = base_model.artifact_state_dict()
-    gptq_hessians: dict[str, Any] | None = None
-    if not config.train.skip_export and config.export.export_quantizer.startswith("full_gptq"):
-        calib_batches = config.export.gptq_calib_batches
-        calib_batch_tokens = config.export.gptq_calib_batch_tokens
-        calib_seq_len = config.export.gptq_calib_seq_len or config.train.train_seq_len
-        log0(
-            f"gptq:calibrating hessians batches:{calib_batches} "
-            f"batch_tokens:{calib_batch_tokens} seq_len:{calib_seq_len}"
-        )
-        t_cal = time.perf_counter()
-        gptq_hessians = core_module.gptq_calibrate(
-            base_model,
-            config.data.train_glob,
-            device,
-            n_samples=calib_batches,
-            seq_len=calib_seq_len,
-            batch_tokens=calib_batch_tokens,
-            rank=rank,
-            world_size=world_size,
-        )
-        log0(f"gptq:calibrated {len(gptq_hessians)} layers in {time.perf_counter() - t_cal:.1f}s")
     artifact_stats_rt: dict[str, Any] | None = None
     compiled_eval_model: torch.nn.Module | None = None
     roundtrip = None
@@ -3844,53 +2106,10 @@ def main() -> None:
         log0("final_research_export_roundtrip skipped")
         log0("final_research_export_sliding skipped")
     else:
-        def _quantize_with_grid_search():
-            import copy as _copy
-            from concurrent.futures import ThreadPoolExecutor as _TPE
-
-            base_refine = config.export.gptq_refine_steps
-            base_block = config.export.gptq_block_size
-            base_damp = config.export.gptq_damp_percent
-            if config.export.export_quantizer.startswith("full_gptq") and gptq_hessians:
-                smaller_block = max(32, base_block // 2)
-                grid = [
-                    (base_block, base_damp, base_refine),
-                    (smaller_block, base_damp, base_refine),
-                    (base_block, base_damp * 0.5, base_refine),
-                    (smaller_block, base_damp * 0.5, base_refine),
-                ]
-            else:
-                grid = [
-                    (base_block, base_damp, base_refine),
-                    (base_block, base_damp, base_refine + 2),
-                    (base_block, base_damp * 0.5, base_refine),
-                    (base_block, base_damp * 0.5, base_refine + 2),
-                ]
-
-            def _try(block_size: int, damp: float, refine: int):
-                ec = _copy.deepcopy(config.export)
-                ec.gptq_block_size = block_size
-                ec.gptq_refine_steps = refine
-                ec.gptq_damp_percent = damp
-                p, m, s = quantize_for_export(state_dict, ec, hessians=gptq_hessians)
-                mse = sum(v["mse"] for v in s["tensor_stats"].values())
-                return block_size, refine, damp, p, m, s, mse
-
-            best = None
-            workers = min(len(grid), os.cpu_count() or 4)
-            with _TPE(max_workers=workers) as pool:
-                futs = [pool.submit(_try, b, d, r) for b, d, r in grid]
-                for f in futs:
-                    block_size, refine, damp, p, m, s, mse = f.result()
-                    log0(f"export_grid block:{block_size} refine:{refine} damp:{damp:.4f} mse:{mse:.8f}")
-                    if best is None or mse < best[-1]:
-                        best = (p, m, s, mse)
-            return best[0], best[1], best[2]
-
         payload, metadata, export_stats = _measure_phase_ms(
             phase_timings,
             "quantize_ms",
-            _quantize_with_grid_search,
+            lambda: quantize_for_export(state_dict, config.export),
         )
         export_blob, compressed_stats = _measure_phase_ms(
             phase_timings,
@@ -3900,19 +2119,6 @@ def main() -> None:
         export_stats.update(compressed_stats)
         export_stats["public_winner_ref"] = PUBLIC_WINNER_GIT_REF
         export_stats["public_winner_commit"] = PUBLIC_WINNER_COMMIT
-        if master_process:
-            log0(
-                "gptq_quantize: "
-                f"{export_stats.get('gptq_layers', 0)} GPTQ layers, "
-                f"{export_stats.get('naive_layers', 0)} naive layers"
-            )
-            mixed_precision = export_stats.get("mixed_precision_params", {})
-            if mixed_precision:
-                log0(
-                    "mixed_precision: "
-                    f"{mixed_precision.get('int5', 0)} int5 params, "
-                    f"{mixed_precision.get('int6', 0)} int6 params"
-                )
         if master_process:
             with open(config.export.export_name, "wb") as handle:
                 handle.write(export_blob)
@@ -3924,6 +2130,9 @@ def main() -> None:
 
         if distributed:
             dist.barrier()
+
+        forced_skip_roundtrip = config.train.skip_roundtrip_eval
+        forced_skip_sliding = config.train.skip_sliding_eval
 
         if forced_skip_roundtrip:
             log0("final_research_export_roundtrip skipped")
@@ -3979,61 +2188,12 @@ def main() -> None:
                 f"stride:{sliding.stride} eval_time:{sliding.eval_ms:.0f}ms"
             )
 
-        if config.eval.doc_isolated and rank == 0:
-            compiled_eval_model, _ = ensure_export_eval_model()
-            doc_result = eval_doc_isolated(config, compiled_eval_model, device, val_tokens, luts, bos_id=int(sp.bos_id()))
-            log0(
-                f"final_doc_isolated val_loss:{doc_result.val_loss:.4f} val_bpb:{doc_result.val_bpb:.4f} "
-                f"eval_time:{doc_result.eval_ms:.0f}ms"
-            )
         if master_process and roundtrip is not None:
             log0(f"final_research_export_exact val_loss:{roundtrip.val_loss:.8f} val_bpb:{roundtrip.val_bpb:.8f}")
         if master_process and sliding is not None:
             log0(f"final_research_export_sliding_exact val_loss:{sliding.val_loss:.8f} val_bpb:{sliding.val_bpb:.8f}")
         if master_process and artifact_stats_rt is not None:
             log0(f"roundtrip_artifact_stats:{json.dumps(artifact_stats_rt, sort_keys=True)}", console=False)
-
-    if config.eval.ttt_enabled and not config.train.skip_export:
-        compiled_eval_model, _ = ensure_export_eval_model()
-        ttt_result = eval_ttt(
-            config, compiled_eval_model, rank, world_size, device, val_tokens, luts,
-            precomputed_docs=_ttt_precomputed.get("docs"),
-        )
-        log0(
-            f"final_ttt val_loss:{ttt_result.val_loss:.4f} val_bpb:{ttt_result.val_bpb:.4f} "
-            f"eval_time:{ttt_result.eval_ms:.0f}ms"
-        )
-        log0(
-            f"final_ttt_meta optimizer:{config.eval.ttt_optimizer} "
-            f"temperature:{config.eval.ttt_temperature:.4f} "
-            f"weight_decay:{config.eval.ttt_weight_decay:.6f}"
-        )
-        if master_process:
-            log0(f"final_ttt_exact val_loss:{ttt_result.val_loss:.8f} val_bpb:{ttt_result.val_bpb:.8f}")
-
-    if config.eval.ngram_eval_enabled and not config.train.skip_export:
-        compiled_eval_model, _ = ensure_export_eval_model()
-        ngram_result = _measure_phase_ms(
-            phase_timings,
-            "ngram_eval_ms",
-            lambda: eval_ngram(
-                config,
-                compiled_eval_model,
-                rank,
-                world_size,
-                device,
-                val_tokens,
-                luts,
-                eval_seq_len=config.eval.eval_seq_len,
-            ),
-        )
-        log0(
-            f"final_ngram val_loss:{ngram_result.val_loss:.4f} val_bpb:{ngram_result.val_bpb:.4f} "
-            f"eval_time:{ngram_result.eval_ms:.0f}ms "
-            f"max_order:{config.eval.ngram_eval_max_order} adaptive:{config.eval.ngram_eval_adaptive}"
-        )
-        if master_process:
-            log0(f"final_ngram_exact val_loss:{ngram_result.val_loss:.8f} val_bpb:{ngram_result.val_bpb:.8f}")
 
     log0(f"phase_timings:{json.dumps(phase_timings, sort_keys=True)}")
 

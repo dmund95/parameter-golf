@@ -117,6 +117,18 @@ def zeropower_via_newtonschulz5(G: Tensor, steps: int = 10, eps: float = 1e-7) -
     return X.T if transposed else X
 
 
+def zeropower_via_newtonschulz5_batched(G: Tensor, steps: int = 10, eps: float = 1e-7) -> Tensor:
+    # Batched Newton-Schulz on G: [B, m, n] with m <= n (caller orients matrices).
+    a, b, c = (3.4445, -4.7750, 2.0315)
+    X = G.bfloat16()
+    X = X / (X.norm(dim=(1, 2), keepdim=True) + eps)
+    for _ in range(steps):
+        A = X @ X.mT
+        B = b * A + c * A @ A
+        X = a * X + B @ X
+    return X
+
+
 class Muon(torch.optim.Optimizer):
     def __init__(self, params, lr: float, momentum: float, backend_steps: int, nesterov: bool = True):
         super().__init__(
@@ -147,6 +159,7 @@ class Muon(torch.optim.Optimizer):
             total_params = sum(int(p.numel()) for p in params)
             updates_flat = torch.zeros(total_params, device=params[0].device, dtype=torch.bfloat16)
 
+            shape_groups = {}
             curr = 0
             for i, p in enumerate(params):
                 if i % world_size == rank and p.grad is not None:
@@ -158,11 +171,19 @@ class Muon(torch.optim.Optimizer):
                     buf.mul_(momentum).add_(g)
                     if nesterov:
                         g = g.add(buf, alpha=momentum)
-                    g = zeropower_via_newtonschulz5(g, steps=backend_steps)
-                    # Scale correction from Muon reference implementations.
-                    g *= max(1, g.size(0) / g.size(1)) ** 0.5
-                    updates_flat[curr : curr + p.numel()] = g.reshape(-1)
+                    shape_groups.setdefault(g.shape, []).append((curr, p.numel(), g))
                 curr += p.numel()
+
+            for shape, entries in shape_groups.items():
+                G = torch.stack([e[2] for e in entries])
+                if shape[0] > shape[1]:
+                    G = G.transpose(1, 2)
+                G = zeropower_via_newtonschulz5_batched(G, steps=backend_steps)
+                if shape[0] > shape[1]:
+                    G = G.transpose(1, 2)
+                G *= max(1, shape[0] / shape[1]) ** 0.5
+                for j, (offset, numel, _) in enumerate(entries):
+                    updates_flat[offset : offset + numel] = G[j].reshape(-1)
 
             if distributed:
                 dist.all_reduce(updates_flat, op=dist.ReduceOp.SUM)
@@ -1075,11 +1096,12 @@ def eval_val_ttt_lora(
 # -----------------------------
 
 def main() -> None:
-    global zeropower_via_newtonschulz5
+    global zeropower_via_newtonschulz5, zeropower_via_newtonschulz5_batched
 
     code = Path(__file__).read_text(encoding="utf-8")
     args = Hyperparameters()
     zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5)
+    zeropower_via_newtonschulz5_batched = torch.compile(zeropower_via_newtonschulz5_batched)
 
     # -----------------------------
     # DISTRIBUTED + CUDA SETUP

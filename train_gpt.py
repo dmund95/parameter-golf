@@ -1100,8 +1100,8 @@ def main() -> None:
 
     code = Path(__file__).read_text(encoding="utf-8")
     args = Hyperparameters()
-    zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5)
-    zeropower_via_newtonschulz5_batched = torch.compile(zeropower_via_newtonschulz5_batched)
+    zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5, mode="reduce-overhead")
+    zeropower_via_newtonschulz5_batched = torch.compile(zeropower_via_newtonschulz5_batched, mode="reduce-overhead")
 
     # -----------------------------
     # DISTRIBUTED + CUDA SETUP
@@ -1210,7 +1210,13 @@ def main() -> None:
         if isinstance(module, Rotary):
             module.inv_freq.data = module.inv_freq.data.float()
     restore_low_dim_params_to_fp32(base_model)
-    compiled_model = torch.compile(base_model, dynamic=False, fullgraph=True)
+    # Pre-populate Rotary cos/sin cache before torch.compile so it is a plain tensor
+    # (a static graph input) rather than a cudagraph output that gets aliased across
+    # microbatch replays.
+    for module in base_model.modules():
+        if isinstance(module, Rotary):
+            module(args.train_seq_len, device, torch.bfloat16)
+    compiled_model = torch.compile(base_model, dynamic=False, fullgraph=True, mode="reduce-overhead")
     model: nn.Module = DDP(compiled_model, device_ids=[local_rank], broadcast_buffers=False) if distributed else compiled_model
 
     # Optimizer split:
@@ -1310,6 +1316,7 @@ def main() -> None:
         model.train()
         for warmup_step in range(args.warmup_steps):
             zero_grad_all()
+            torch.compiler.cudagraph_mark_step_begin()
             for micro_step in range(grad_accum_steps):
                 if distributed:
                     model.require_backward_grad_sync = micro_step == grad_accum_steps - 1
@@ -1377,6 +1384,7 @@ def main() -> None:
         elapsed_ms = training_time_ms + 1000.0 * (time.perf_counter() - t0)
         scale = lr_mul(step, elapsed_ms)
         zero_grad_all()
+        torch.compiler.cudagraph_mark_step_begin()
         train_loss = torch.zeros((), device=device)
         for micro_step in range(grad_accum_steps):
             if distributed:

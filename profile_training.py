@@ -50,7 +50,7 @@ PROFILE_STEPS   = int(os.environ.get("PROFILE_STEPS",  "20"))
 WARMUP_STEPS    = int(os.environ.get("WARMUP_STEPS",   "5"))   # profiler skip steps
 ACTIVE_STEPS    = int(os.environ.get("ACTIVE_STEPS",   "10"))  # profiler record steps
 REPEAT_CYCLES   = int(os.environ.get("REPEAT_CYCLES",  "1"))
-OUT_DIR         = os.environ.get("PROFILE_OUT_DIR",     "profile_trace")
+OUT_DIR         = os.environ.get("PROFILE_OUT_DIR",     "cudagraph_trace")
 
 os.makedirs(OUT_DIR, exist_ok=True)
 
@@ -97,8 +97,8 @@ args.val_loss_every = 0            # skip validation
 # -----------------------------------------------------------------------
 # Model
 # -----------------------------------------------------------------------
-train_gpt.zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5)
-train_gpt.zeropower_via_newtonschulz5_batched = torch.compile(zeropower_via_newtonschulz5_batched)
+train_gpt.zeropower_via_newtonschulz5 = torch.compile(zeropower_via_newtonschulz5, mode="reduce-overhead")
+train_gpt.zeropower_via_newtonschulz5_batched = torch.compile(zeropower_via_newtonschulz5_batched, mode="reduce-overhead")
 
 base_model = GPT(
     vocab_size=args.vocab_size,
@@ -121,7 +121,15 @@ for module in base_model.modules():
         module.inv_freq.data = module.inv_freq.data.float()
 restore_low_dim_params_to_fp32(base_model)
 
-compiled_model = torch.compile(base_model, dynamic=False, fullgraph=True)
+# Pre-populate Rotary cos/sin cache on the base model before torch.compile so that
+# _cos_cached / _sin_cached are plain tensors (not cudagraph outputs).  This prevents
+# the "overwritten by a subsequent run" aliasing error when replaying graphs across
+# gradient-accumulation microbatches.
+for module in base_model.modules():
+    if isinstance(module, Rotary):
+        module(args.train_seq_len, device, torch.bfloat16)
+
+compiled_model = torch.compile(base_model, dynamic=False, fullgraph=True, mode="reduce-overhead")
 model: nn.Module = (
     nn.parallel.DistributedDataParallel(
         compiled_model, device_ids=[local_rank], broadcast_buffers=False
@@ -180,6 +188,7 @@ if master:
 model.train()
 for _ in range(args.warmup_steps):
     zero_grad_all()
+    torch.compiler.cudagraph_mark_step_begin()
     for micro_step in range(grad_accum_steps):
         if distributed:
             model.require_backward_grad_sync = micro_step == grad_accum_steps - 1
@@ -253,6 +262,7 @@ with profile(
                 y_batches.append(y)
 
         train_loss = torch.zeros((), device=device)
+        torch.compiler.cudagraph_mark_step_begin()
         for micro_step in range(grad_accum_steps):
             if distributed:
                 model.require_backward_grad_sync = micro_step == grad_accum_steps - 1
